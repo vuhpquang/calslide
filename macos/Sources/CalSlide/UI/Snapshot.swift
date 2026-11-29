@@ -1,9 +1,9 @@
 // UI/Snapshot.swift — `CALSLIDE_SNAPSHOT=<dir>`: renders the app's states offscreen on fixture calendars
 // (now = 2026-12-09 10:30 local), light and dark, as <dir>/<state>-{light,dark}.png, then quits.
-// Never touches the real calendars or the installed app. Task 10 adds the remaining states.
+// Never touches the real calendars or the installed app.
 // `CALSLIDE_SNAPSHOT_WEEKNUMBERS=1` turns week numbers on for the run (they're off by default).
-// Whole windows (toolbar, sidebar, Settings, access states) are real windows parked off screen, captured with
-// `screencapture -l`; `menus.txt` lists the View menu's items, shortcuts, checkmarks and enabled state.
+// Everything is drawn offscreen with `cacheDisplay`, so it works with the screen locked and needs no Screen
+// Recording grant. `menus.txt` lists the View menu's items, shortcuts, checkmarks and enabled state.
 import AboutKit
 import AppKit
 import AppShellCore
@@ -61,6 +61,7 @@ enum Snapshot {
         guard let path = ProcessInfo.processInfo.environment["CALSLIDE_SNAPSHOT"] else { return }
         let dir = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if Bundle.main.bundleIdentifier == nil, let icon = SnapshotIcon.fromCheckout() { NSApp.applicationIconImage = icon }
         let env = FixtureEnvironment.make(defaults: CalSlideDefaults.store)
         if ProcessInfo.processInfo.environment["CALSLIDE_SNAPSHOT_WEEKNUMBERS"] == "1" { env.prefs.weekNumbers = true }
         await env.store.waitForLoads()
@@ -100,69 +101,63 @@ enum Snapshot {
         await renderChrome(env, dir: dir)
     }
 
-    // MARK: Window chrome (Task 9)
+    // MARK: Window chrome
 
-    /// The main window with its toolbar (and sidebar), the access states, the Settings panes, the View menu.
+    /// The toolbar's items, the sidebar, the access states, the Settings panes, the About window, the View
+    /// menu. All offscreen (they render with the screen locked): a window's toolbar and the split view's
+    /// glass sidebar don't draw into a cached bitmap, so the same views are laid out on their own.
     private static func renderChrome(_ env: AppEnvironment, dir: URL) async {
         prepare(.monthStacked, env)
         await env.store.waitForLoads()
-        let window = Theme.Size.windowDefault
-        env.prefs.sidebarVisible = false
-        renderWindow(dir, "window", window, MainView(env: env, frameAutosaveName: nil))
-        env.prefs.sidebarVisible = true
-        renderWindow(dir, "window-sidebar", window, MainView(env: env, frameAutosaveName: nil))
-        env.prefs.sidebarVisible = false
+        let width = Theme.Size.windowDefault.width
+        renderHosted(dir, "window-toolbar", size: CGSize(width: width, height: Theme.Size.toolbar),
+                     ToolbarItemsRow(env: env))
+        renderHosted(dir, "window-sidebar", size: contentSize, SidebarWindowContent(env: env))
 
-        for (name, access, calendars) in [("access-request", CalendarAccess.notDetermined, false),
-                                          ("access-denied", .denied, false),
-                                          ("no-calendars", .granted, false)] {
-            let source = StateSource(access: access, calendars: calendars ? FixtureSource.calendarInfos : [])
+        for (name, access) in [("access-request", CalendarAccess.notDetermined), ("access-denied", .denied),
+                               ("no-calendars", .granted)] {
+            let source = StateSource(access: access, calendars: [])
             let stateEnv = AppEnvironment(source: source, defaults: CalSlideDefaults.store, reduceMotion: false,
                                           clock: { FixtureEnvironment.now })
-            renderWindow(dir, name, window, MainView(env: stateEnv, frameAutosaveName: nil))
+            let state = ContentState.make(access: stateEnv.store.access, calendarCount: stateEnv.store.calendars.count)
+            renderHosted(dir, name, size: contentSize, AccessStateView(state: state, store: stateEnv.store)
+                .tint(env.prefs.accentChoice.color))  // as MainView tints the window
         }
 
         let updater = Updater(app: .calSlide, matcher: .dmg,
                               settings: UserDefaultsUpdateSettings(defaults: CalSlideDefaults.store),
                               transport: UpToDateTransport())
         await updater.checkNow(userInitiated: true)
-        let panes = CalSlideSettings.panes(env: env)
         let settingsSize = CGSize(width: ShellTokens.Size.settingsWidth, height: ShellTokens.Size.settingsHeight)
-        for pane in ["general", "appearance", "calendars", SettingsShell.updatesPaneID, SettingsShell.aboutPaneID] {
-            renderWindow(dir, "settings-\(pane)", settingsSize,
-                         SettingsShell(app: .calSlide, updater: updater, panes: panes, selection: .constant(pane)))
+        for pane in SettingsPreview.Pane.allCases {
+            renderHosted(dir, "settings-\(pane.rawValue)", size: settingsSize,
+                         SettingsPreview(env: env, updater: updater, pane: pane))
         }
+        // The About window at its own fitting size (it once collapsed to 170 pt in another app).
+        renderHosted(dir, "about", size: nil, expectWidth: ShellTokens.Size.aboutWidth,
+                     AboutView(app: .calSlide, updater: updater))
 
         await dumpViewMenu(to: dir.appendingPathComponent("menus.txt"))
     }
 
-    /// A real titled window with its toolbar, parked below every window with one pixel on screen (a window
-    /// entirely off screen can't be captured), captured by window id.
-    private static func renderWindow<V: View>(_ dir: URL, _ name: String, _ size: CGSize, _ view: V) {
+    /// A SwiftUI view in a hosting view at `size` (nil: its fitting size), drawn offscreen per appearance.
+    private static func renderHosted<V: View>(_ dir: URL, _ name: String, size: CGSize?, expectWidth: CGFloat? = nil,
+                                              _ view: V) {
         for (mode, appearance) in appearances {
-            let window = ParkedWindow(contentRect: CGRect(origin: .zero, size: size),
-                                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                      backing: .buffered, defer: false)
-            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
-            window.appearance = NSAppearance(named: appearance)
-            window.isReleasedWhenClosed = false
-            let controller = NSHostingController(rootView: view.frame(width: size.width, height: size.height))
-            controller.sceneBridgingOptions = [.toolbars, .title]
-            window.contentViewController = controller
-            window.setContentSize(size)
-            window.orderFrontRegardless()
-            window.setFrameOrigin(ParkedWindow.hiddenOrigin(for: window.frame.size))
-            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
-            let url = dir.appendingPathComponent("\(name)-\(mode).png")
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
-            try? capture.run()
-            capture.waitUntilExit()
-            print("snapshot: \(url.lastPathComponent) \(Int(window.frame.width))×\(Int(window.frame.height))")
-            window.orderOut(nil)
-            window.contentViewController = nil
-            window.close()
+            let scheme: ColorScheme = appearance == .darkAqua ? .dark : .light
+            let root = size.map { AnyView(view.frame(width: $0.width, height: $0.height)) } ?? AnyView(view)
+            let host = NSHostingView(rootView: root
+                .background(Color(nsColor: .windowBackgroundColor))
+                .environment(\.colorScheme, scheme)
+                .environment(\.controlActiveState, .key))
+            host.appearance = NSAppearance(named: appearance)
+            let fitted = size ?? host.fittingSize
+            if let expectWidth, abs(fitted.width - expectWidth) > 0.5 {
+                print("snapshot: FAIL \(name) is \(fitted.width) pt wide, expected \(expectWidth)")
+            }
+            host.frame = CGRect(origin: .zero, size: fitted)
+            capture(host, appearance: appearance, settle: 0.6,
+                    to: dir.appendingPathComponent("\(name)-\(mode).png"))
         }
     }
 
@@ -307,11 +302,12 @@ enum Snapshot {
         capture(hosting, appearance: appearance, to: url)
     }
 
-    private static func capture(_ view: NSView, appearance: NSAppearance.Name, to url: URL) {
-        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    private static func capture(_ view: NSView, appearance: NSAppearance.Name, settle: TimeInterval = 0.3,
+                                to url: URL) {
+        let window = SnapshotWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)
         window.contentView = view
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.current.run(until: Date().addingTimeInterval(settle))
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -321,14 +317,12 @@ enum Snapshot {
     }
 }
 
-/// A window that may sit where AppKit wouldn't put one (one pixel on screen, below everything).
-final class ParkedWindow: NSWindow {
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-
-    static func hiddenOrigin(for size: NSSize) -> NSPoint {
-        let screen = NSScreen.screens.first?.frame ?? .zero
-        return NSPoint(x: screen.minX - size.width + 1, y: screen.minY - size.height + 1)
-    }
+/// An offscreen window that says it is key and main, so controls draw active (accent-coloured selections and
+/// prominent buttons) as they do in the frontmost window, not greyed out.
+final class SnapshotWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    override var canBecomeKey: Bool { true }
 }
 
 /// An event source stuck in one access state, for the access-state renders.
