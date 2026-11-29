@@ -1,0 +1,60 @@
+import CoreGraphics
+import Foundation
+
+public struct MonthGrid: Equatable, Sendable {
+    public let month: DateComponents
+    /// 4–6 rows × 7 day indices, starting on the calendar's first weekday.
+    public let weeks: [[Int]]
+    /// Day indices that belong to `month`.
+    public let monthDays: ClosedRange<Int>
+
+    public init(month: DateComponents, weeks: [[Int]], monthDays: ClosedRange<Int>) {
+        self.month = month
+        self.weeks = weeks
+        self.monthDays = monthDays
+    }
+
+    public static func make(containing day: Int, indexer: DayIndexer) -> MonthGrid {
+        let span = TimeSpan.month(containing: day, indexer: indexer)
+        let first = Int(span.start)
+        let count = Int(span.dayCount)
+        let c = indexer.components(first)
+        let offset = ((c.weekday ?? indexer.firstWeekday) - indexer.firstWeekday + 7) % 7
+        let rows = (offset + count + 6) / 7
+        let origin = first - offset
+        let weeks = (0..<rows).map { r in (0..<7).map { origin + r * 7 + $0 } }
+        return MonthGrid(month: DateComponents(year: c.year, month: c.month), weeks: weeks,
+                         monthDays: first...(first + count - 1))
+    }
+}
+
+public struct Tile: Equatable, Sendable {
+    public let day: Int
+    public let row: Int
+    public let col: Int
+    public let rect: CGRect
+    public let inMonth: Bool
+}
+
+public enum TileLayout {
+    /// `openScale`: the focused row/column targets `openScale ×` its even size (same clamps as columns).
+    public static func tiles(grid: MonthGrid, size: CGSize, focus: (row: Int, col: Int)?, progress: Double,
+                             openScale: Double, interaction: Interaction) -> [Tile] {
+        let rows = Double(grid.weeks.count)
+        let xs = SlideWeighting.slots(
+            start: 0, count: 7, total: size.width, focus: focus.map { Double($0.col) + 0.5 },
+            progress: progress, openSize: openScale * size.width / 7, interaction: interaction)
+        let ys = SlideWeighting.slots(
+            start: 0, count: rows, total: size.height, focus: focus.map { Double($0.row) + 0.5 },
+            progress: progress, openSize: openScale * size.height / rows, interaction: interaction)
+        var out: [Tile] = []
+        for (r, week) in grid.weeks.enumerated() {
+            for (c, day) in week.enumerated() {
+                out.append(Tile(day: day, row: r, col: c,
+                                rect: CGRect(x: xs[c].x, y: ys[r].x, width: xs[c].size, height: ys[r].size),
+                                inMonth: grid.monthDays.contains(day)))
+            }
+        }
+        return out
+    }
+}
