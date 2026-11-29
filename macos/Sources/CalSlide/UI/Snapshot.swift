@@ -118,9 +118,8 @@ enum Snapshot {
             break
         case .tilesSlide, .tilesSlots:
             env.prefs.timeSlots = state == .tilesSlots
-            let weeks = model.monthGrid.weeks
-            if let row = weeks.firstIndex(where: { $0.contains(today) }), let col = weeks[row].firstIndex(of: today) {
-                model.pose(focus: Double(col) + 0.5, row: Double(row) + 0.5, progress: 1)
+            if let at = model.monthGrid.position(of: today) {
+                model.pose(focus: Double(at.col) + 0.5, row: Double(at.row) + 0.5, progress: 1)
             }
         }
     }

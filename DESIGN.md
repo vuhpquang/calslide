@@ -83,7 +83,7 @@ Canvas layout groups (all in `Theme.swift`; positions are on the 2/4/8 scale whe
 | `Theme.Slots` | time-slot blocks: lane gap 2, tick inset 1, min block 16 / tick 2, title from 14 pt tall, second line from 28, hour guides every 6 h (3 h for ranges ≤ 12 h) dashed 2/4, hour labels 12 tall with 4 padding on an 85 % canvas backdrop |
 | `Theme.Density` | year zoom: one bar per day, 96 pt at 8 busy hours, min 2 |
 | `Theme.Overview` | the band: busy scale (8 h), bar alpha 35–75 %, insets, bar gap/min width, all-day mark, month ticks/labels, now tick |
-| `Theme.Tiles` | Tiles view: weekday strip 24 (baseline 16), open row/column scale 1.7, tile date line 26 (baseline 18, inset 6), today badge 22 × 21 at 3, all-day rows kept per week 2 (the open tile's week: 3), other months' content at 45 %, the open tile's hour rail 6 + label gap 6 |
+| `Theme.Tiles` | Tiles view: weekday strip 24 (baseline 16), open row/column scale 1.7, tile date line 26 (baseline 18, inset 6), today badge 22 × 22 at 3, all-day rows kept per week 2 (the open tile's week: 3), other months' content at 45 %, the open tile's hour rail 6 + label gap 6 |
 
 Detail thresholds (`DetailLevel`, core): full ≥ 120 pt, title ≥ 56, tick ≥ 6, otherwise density.
 
@@ -128,7 +128,8 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   tiles, the weekend wash, and per tile: the date (`.title3` semibold; today on the accent badge; the
   month's short name beside the 1st; days of other months tertiary with their content at 45 %), the week's
   all-day bars spanning their days, then the day's events as stacked rows (detail by tile width, "+N more"
-  on its own line). Time slots on: events by hour inside the tile as coloured ticks (an hour is too short
+  on its own line; a tile squeezed by the slide falls back to coloured ticks, so a busy day never looks
+  empty). Time slots on: events by hour inside the tile as coloured ticks (an hour is too short
   for a title), and the open tile becomes a time-anchored agenda: a thin hour rail with each event's time
   + title beside its block, pushed down so labels never overlap. The open tile (Slide: hovered, its row
   and column grow with the same spring; Click: clicked) is the agenda card.

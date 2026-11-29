@@ -62,4 +62,15 @@ final class TileLayoutTests: XCTestCase {
                                      focus: (x: 3.5, y: 2.5), progress: 1, openScale: 2, interaction: .click)
         XCTAssertEqual(same, moved)
     }
+
+    func testMonthGridPositionOfADay() {
+        let weeks = (0..<5).map { r in (0..<7).map { 100 + r * 7 + $0 } }
+        let g = MonthGrid(month: DateComponents(year: 2026, month: 12), weeks: weeks, monthDays: 101...131)
+        XCTAssertEqual(g.position(of: 100)?.row, 0)
+        XCTAssertEqual(g.position(of: 100)?.col, 0)
+        XCTAssertEqual(g.position(of: 117)?.row, 2)
+        XCTAssertEqual(g.position(of: 117)?.col, 3)
+        XCTAssertNil(g.position(of: 99))
+        XCTAssertNil(g.position(of: 135))
+    }
 }

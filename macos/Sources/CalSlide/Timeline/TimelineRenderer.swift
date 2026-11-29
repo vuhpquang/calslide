@@ -450,27 +450,47 @@ final class TimelineRenderer {
     // MARK: Stacked (time slots off)
 
     /// A day's events stacked as rows in `column` between `top` and `bottom` (Timeline columns and Tiles).
-    func drawStacked(_ content: DayContent, column c: Column, level: DetailLevel, isCard: Bool,
+    /// What doesn't fit becomes "+N more" on its own line; where not even one row fits above that line (a
+    /// squeezed tile), the day falls back to coloured ticks, so a day with events never looks empty.
+    func drawStacked(_ content: DayContent, column c: Column, level wanted: DetailLevel, isCard: Bool,
                      timeWidth: CGFloat, _ p: TimelinePalette, _ ctx: CGContext,
                      top: CGFloat, bottom: CGFloat, hits: inout [HitRegion]) {
         typealias R = Theme.Row
-        let rowH: CGFloat
-        switch level {
-        case .full: rowH = isCard ? Theme.Size.agendaRow : Theme.Size.stackedRow
-        case .title: rowH = Theme.Size.stackedRowTitle
-        case .tick, .density: rowH = Theme.Size.stackedTick
+        let count = content.timed.count
+        let room = bottom - top
+        let moreHeight = c.width >= R.textMinWidth ? Theme.Size.stackedRowTitle : 0
+        func rowHeight(_ level: DetailLevel) -> CGFloat {
+            switch level {
+            case .full: return isCard ? Theme.Size.agendaRow : Theme.Size.stackedRow
+            case .title: return Theme.Size.stackedRowTitle
+            case .tick, .density: return Theme.Size.stackedTick
+            }
         }
+        /// Rows that fit at `level`, and whether a "+N more" line follows them.
+        func fit(_ level: DetailLevel) -> (rows: Int, more: Bool) {
+            let h = rowHeight(level)
+            let all = max(Int((room / h).rounded(.down)), 0)
+            if all >= count { return (count, false) }
+            if moreHeight > 0 && room >= moreHeight {
+                return (max(Int(((room - moreHeight) / h).rounded(.down)), 0), true)
+            }
+            return (all, false)
+        }
+        var level = wanted
+        var shown = fit(level)
+        if shown.rows == 0 && level > .tick {
+            level = .tick
+            shown = fit(.tick)
+        }
+        let rowH = rowHeight(level)
         let x = c.x + R.columnInset
         let w = max(c.width - 2 * R.columnInset, Theme.Size.gridLine)
         let textX = x + Theme.Size.eventStripe + R.textInset
         var y = top
-        // "+N more" needs its own line: a row that isn't the last keeps room for it below.
-        let moreHeight = c.width >= R.textMinWidth ? Theme.Size.stackedRowTitle : 0
         for (i, e) in content.timed.enumerated() {
-            let isLast = i == content.timed.count - 1
-            if y + rowH + (isLast ? 0 : moreHeight) > bottom {
-                if moreHeight > 0 && y + moreHeight <= bottom {
-                    let more = String(localized: "+\(content.timed.count - i) more")
+            if i == shown.rows {
+                if shown.more {
+                    let more = String(localized: "+\(count - i) more")
                     let slot = CGRect(x: x, y: y, width: w, height: moreHeight)
                     put(more, .caption, x: textX, baseline: centredBaseline(slot, .caption),
                         maxWidth: w - (textX - x) - R.endInset, p.secondary, ctx)

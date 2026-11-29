@@ -14,6 +14,13 @@ public struct MonthGrid: Equatable, Sendable {
         self.monthDays = monthDays
     }
 
+    /// Where `day` sits in the grid, nil when the grid doesn't show it.
+    public func position(of day: Int) -> (row: Int, col: Int)? {
+        guard let row = weeks.firstIndex(where: { $0.contains(day) }), let col = weeks[row].firstIndex(of: day)
+        else { return nil }
+        return (row, col)
+    }
+
     public static func make(containing day: Int, indexer: DayIndexer) -> MonthGrid {
         let span = TimeSpan.month(containing: day, indexer: indexer)
         let first = Int(span.start)

@@ -33,6 +33,9 @@ enum Tuning {
     static let keyZoom = 0.8
     /// Tiles: sideways trackpad travel that turns the month (once per gesture).
     static let tilesSwipe = 60.0
+    /// Precise scrolls without gesture phases (smooth-scrolling mouse drivers): a pause this long (seconds)
+    /// ends a gesture.
+    static let scrollIdle = 0.3
 }
 
 /// One animated value of the slide: a critically damped approach to `target` (exact step, no overshoot).
@@ -111,6 +114,8 @@ final class TimelineModel {
     /// Tiles: sideways travel of the current trackpad gesture, and whether it already turned the month.
     @ObservationIgnored private var swipeTravel = 0.0
     @ObservationIgnored private var swipeTurned = false
+    /// Time of the last phaseless precise scroll event, to find where its gesture ends.
+    @ObservationIgnored private var lastPhaselessScroll: TimeInterval?
     @ObservationIgnored private var gridCache: MonthGrid?
     /// Tiles: the first day of the month shown last, to close an opened tile when the month changes.
     @ObservationIgnored private var shownMonth: Int?
@@ -260,10 +265,21 @@ final class TimelineModel {
         }
     }
 
-    /// A trackpad scroll gesture began: Tiles may turn the month once more.
-    func beginScrollGesture() {
-        swipeTravel = 0
-        swipeTurned = false
+    /// Sorts a precise scroll event into gestures; true when it starts one (Tiles may then turn the month
+    /// again, and the view drops its axis lock). A trackpad marks its gestures (`began`); a device that sends
+    /// precise deltas with no phases at all (smooth-scrolling mouse drivers) starts one after a pause.
+    /// Momentum and `changed` events never start one.
+    func scrollGestureEvent(began: Bool, phaseless: Bool, at time: TimeInterval) -> Bool {
+        var starts = began
+        if phaseless {
+            starts = starts || lastPhaselessScroll.map { time - $0 > Tuning.scrollIdle } ?? true
+            lastPhaselessScroll = time
+        }
+        if starts {
+            swipeTravel = 0
+            swipeTurned = false
+        }
+        return starts
     }
 
     /// Pans by a horizontal pixel delta (positive = later days come in from the right).
@@ -342,10 +358,13 @@ final class TimelineModel {
             heldHover = .some(point)
             return
         }
+        heldHover = nil  // not frozen (the store may have cleared the selection itself): nothing to replay
         var target: (day: Int, x: Double, y: Double?)?
         if let point {
             if isTiles {
-                target = tile(at: point).map { ($0.day, Double($0.col) + 0.5, Double($0.row) + 0.5) }
+                // Over the weekday strip the pointer is on its column's first week, so the slide stays open.
+                let inGrid = CGPoint(x: point.x, y: max(point.y, Theme.Tiles.weekdayHeader))
+                target = tile(at: inGrid).map { ($0.day, Double($0.col) + 0.5, Double($0.row) + 0.5) }
             } else {
                 target = day(at: Double(point.x), width: width).map { ($0, Double($0) + 0.5, nil) }
             }
@@ -512,10 +531,7 @@ final class TimelineModel {
         var position: (x: Double, y: Double?)?
         if let day {
             if isTiles {
-                let weeks = monthGrid.weeks
-                if let row = weeks.firstIndex(where: { $0.contains(day) }), let col = weeks[row].firstIndex(of: day) {
-                    position = (Double(col) + 0.5, Double(row) + 0.5)
-                }
+                if let at = monthGrid.position(of: day) { position = (Double(at.col) + 0.5, Double(at.row) + 0.5) }
             } else {
                 position = (Double(day) + 0.5, nil)
             }

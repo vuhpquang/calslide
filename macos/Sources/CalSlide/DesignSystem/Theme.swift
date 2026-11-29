@@ -214,7 +214,7 @@ enum Theme {
         static let dateBaseline: CGFloat = 18
         static let dateInset: CGFloat = 6
         static let badgeTop: CGFloat = 3
-        static let badge = CGSize(width: 22, height: 21)
+        static let badge = CGSize(width: 22, height: 22)
         /// All-day rows a tile keeps room for (the open tile shows all of `Size.allDayMaxRows`).
         static let allDayMaxRows = 2
         /// Days outside the month: their content at this opacity (the date is tertiary).

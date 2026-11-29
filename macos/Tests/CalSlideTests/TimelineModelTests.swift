@@ -371,10 +371,10 @@ final class TimelineModelTests: XCTestCase {
     func testTilesSwipeMovesOneMonthPerGesture() {
         let model = makeModel()
         model.setView(.tiles)
-        model.beginScrollGesture()
+        _ = model.scrollGestureEvent(began: true, phaseless: false, at: 1)
         for _ in 0..<20 { model.scroll(dx: 15, dy: 0, at: 500, width: 1000, precise: true) }
         XCTAssertEqual(month(model), [2027, 1], "a swipe (with its momentum) moves one month")
-        model.beginScrollGesture()
+        _ = model.scrollGestureEvent(began: true, phaseless: false, at: 2)
         model.scroll(dx: -5, dy: 0, at: 500, width: 1000, precise: true)
         XCTAssertEqual(month(model), [2027, 1], "a nudge doesn't move")
         for _ in 0..<10 { model.scroll(dx: -15, dy: 0, at: 500, width: 1000, precise: true) }
@@ -439,5 +439,71 @@ final class TimelineModelTests: XCTestCase {
         model.key(.right)
         XCTAssertNil(model.openDay, "a new month starts closed")
         XCTAssertEqual(model.progress, 0)
+    }
+
+    // MARK: Fix round (Task 8)
+
+    /// Smooth-scrolling mouse drivers send precise deltas with no gesture phases: every flick (after a pause)
+    /// is its own gesture, so Tiles keeps turning months, one per flick.
+    func testTilesPhaselessScrollsTurnMoreThanOneMonth() {
+        let model = makeModel()
+        model.setView(.tiles)
+        var t = 100.0
+        func flick(_ dx: Double) {
+            for _ in 0..<10 {
+                t += 1.0 / 60
+                _ = model.scrollGestureEvent(began: false, phaseless: true, at: t)
+                model.scroll(dx: dx, dy: 0, at: 500, width: 1000, precise: true)
+            }
+            t += 0.5  // the hand rests
+        }
+        flick(15)
+        XCTAssertEqual(month(model), [2027, 1], "one flick, one month")
+        flick(15)
+        XCTAssertEqual(month(model), [2027, 2])
+        flick(-15)
+        XCTAssertEqual(month(model), [2027, 1])
+    }
+
+    func testScrollGestureBoundaries() {
+        let model = makeModel()
+        XCTAssertTrue(model.scrollGestureEvent(began: false, phaseless: true, at: 10), "first phaseless event")
+        XCTAssertFalse(model.scrollGestureEvent(began: false, phaseless: true, at: 10.1), "same stream")
+        XCTAssertTrue(model.scrollGestureEvent(began: false, phaseless: true, at: 11), "after a pause")
+        XCTAssertTrue(model.scrollGestureEvent(began: true, phaseless: false, at: 11.01), "trackpad began")
+        XCTAssertFalse(model.scrollGestureEvent(began: false, phaseless: false, at: 13),
+                       "a trackpad's changed/momentum events never start a gesture, however slow")
+    }
+
+    /// The store can clear the selection itself (the event went away): the pointer position held while the
+    /// details were open must not be replayed later.
+    func testHeldHoverDoesNotOutliveTheFreeze() {
+        let model = evenModel()
+        let x = openSlide(model)
+        model.hitRegions = [HitRegion(rect: CGRect(x: x - 5, y: 100, width: 10, height: 20), eventID: "e1")]
+        XCTAssertEqual(model.click(x: x, y: 110), .event("e1"))
+        model.hover(x: nil, width: 1000)  // held: the pointer left
+        model.calendars.selectedEventID = nil  // the store dropped the event, not the model
+        model.hover(x: x, width: 1000)  // back over the open day
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.click(x: x, y: 110), .event("e1"))
+        model.selectedEventID = nil  // closed with the pointer still over the day
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 1, "a stale held pointer closed the slide")
+        XCTAssertEqual(model.cardDay, 9008)
+    }
+
+    func testTilesWeekdayStripKeepsTheSlide() {
+        let model = makeModel()
+        model.setView(.tiles)
+        let dec10 = day(2026, 12, 10)
+        let tile = model.tiles(size: tilesSize).first { $0.day == dec10 }!
+        model.hover(at: CGPoint(x: tile.rect.midX, y: tile.rect.midY), size: tilesSize)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        let column = model.tiles(size: tilesSize).first { $0.day == dec10 }!
+        model.hover(at: CGPoint(x: column.rect.midX, y: Theme.Tiles.weekdayHeader / 2), size: tilesSize)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 1, "the weekday strip collapsed the slide")
+        XCTAssertEqual(model.cardDay, model.monthGrid.weeks[0][tile.col], "the strip opens the column's first week")
     }
 }

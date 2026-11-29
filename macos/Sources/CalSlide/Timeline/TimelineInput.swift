@@ -101,12 +101,11 @@ extension TimelineCanvas {
         var dy = -Double(event.scrollingDeltaY)
         let precise = event.hasPreciseScrollingDeltas
         if precise {
-            // A gesture locks onto its first axis and keeps it through its momentum; the next gesture's
-            // `.began` (or `.mayBegin`) starts over.
-            if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
-                scrollAxis = nil
-                model.beginScrollGesture()
-            }
+            // A gesture locks onto its first axis and keeps it through its momentum; the next gesture (a
+            // trackpad's `.began`/`.mayBegin`, or a phaseless device's next flick after a pause) starts over.
+            let began = event.phase.contains(.began) || event.phase.contains(.mayBegin)
+            let phaseless = event.phase.isEmpty && event.momentumPhase.isEmpty
+            if model.scrollGestureEvent(began: began, phaseless: phaseless, at: event.timestamp) { scrollAxis = nil }
             if scrollAxis == nil, dx != 0 || dy != 0 { scrollAxis = abs(dx) > abs(dy) ? .pan : .zoom }
             switch scrollAxis {
             case .pan: dy = 0
