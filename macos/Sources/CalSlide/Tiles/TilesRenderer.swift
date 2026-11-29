@@ -116,7 +116,10 @@ extension TimelineRenderer {
             guard let content = frame.days[t.day], !content.timed.isEmpty else { continue }
             let (top, bottom) = eventArea(t)
             guard bottom > top else { continue }
-            if !t.inMonth { ctx.setAlpha(T.outsideAlpha) }
+            if !t.inMonth {
+                ctx.setAlpha(T.outsideAlpha)
+                outsideText = p.outsideText
+            }
             let column = Column(day: t.day, x: t.rect.minX, width: t.rect.width)
             let level = DetailLevel.forColumnWidth(t.rect.width)
             if frame.timeSlots {
@@ -145,7 +148,10 @@ extension TimelineRenderer {
                 drawStacked(content, column: column, level: max(level, .tick), isCard: t.day == frame.cardDay,
                             timeWidth: frame.timeWidth, p, ctx, top: top, bottom: bottom, hits: &hits)
             }
-            if !t.inMonth { ctx.setAlpha(1) }
+            if !t.inMonth {
+                ctx.setAlpha(1)
+                outsideText = nil
+            }
         }
         if frame.timeSlots, hourArea == nil, let t = cardTile, DetailLevel.forColumnWidth(t.rect.width) == .full {
             // An open tile without events still takes the handles.
@@ -254,11 +260,17 @@ extension TimelineRenderer {
             for bar in bars where bar.row < cap {
                 guard let a = tileOf[bar.firstDay], let b = tileOf[bar.lastDay] else { continue }
                 let dim = !a.inMonth && !b.inMonth
-                if dim { ctx.setAlpha(Theme.Tiles.outsideAlpha) }
+                if dim {
+                    ctx.setAlpha(Theme.Tiles.outsideAlpha)
+                    outsideText = p.outsideText
+                }
                 drawAllDayBar(bar, minX: a.rect.minX, maxX: b.rect.maxX,
                               y: a.rect.minY + Theme.Tiles.dateLine + CGFloat(bar.row) * Theme.Size.allDayRow,
                               p, ctx, hits: &hits)
-                if dim { ctx.setAlpha(1) }
+                if dim {
+                    ctx.setAlpha(1)
+                    outsideText = nil
+                }
             }
         }
     }

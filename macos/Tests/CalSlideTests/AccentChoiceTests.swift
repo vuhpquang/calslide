@@ -119,4 +119,41 @@ final class AccentChoiceTests: XCTestCase {
             }
         }
     }
+
+    /// Fix round 1: a Tiles day outside the month fades its content to `outsideAlpha`, but its titles and times
+    /// are drawn opaque in `outsideText`, at 4.5:1 over every surface with any calendar's faded fill on it.
+    func testOutOfMonthTextReachesFourAndAHalfOverFadedFills() {
+        let colors = FixtureSource.calendarInfos.map { NSColor(srgbRed: $0.color.r, green: $0.color.g, blue: $0.color.b, alpha: 1) }
+            + [.black, .white]
+        for choice in AccentChoice.presets {
+            Theme.setAccent(choice)
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                let p = TimelinePalette.resolve(for: NSAppearance(named: name)!)
+                let surfaces = [p.canvas, p.weekend, p.todayWash, p.todayWashWeekend, p.card].compactMap { NSColor(cgColor: $0) }
+                guard let text = NSColor(cgColor: p.outsideText) else { return XCTFail("no colour") }
+                for color in colors {
+                    // The fill as drawn: the tint composited over the canvas (opaque), faded over the surface.
+                    let paint = EventPaint(color.cgColor)
+                    guard let fill = NSColor(cgColor: paint.fill(dark: p.isDark)) else { return XCTFail("no fill") }
+                    for surface in surfaces {
+                        let behind = AccentChoice.mix(fill, over: surface, alpha: Theme.Tiles.outsideAlpha)
+                        let shown = AccentChoice.mix(text.withAlphaComponent(1), over: behind, alpha: text.alphaComponent)
+                        XCTAssertGreaterThanOrEqual(AccentChoice.contrast(shown, behind), AccentChoice.textContrast,
+                                                    "\(name.rawValue), \(choice), \(color)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fix round 1: event fills are opaque, composited over the canvas, so today's wash doesn't shift their hue.
+    func testEventFillIsOpaqueOverTheCanvas() {
+        let blue = CGColor(srgbRed: 0x2F / 255, green: 0x7D / 255, blue: 0xF6 / 255, alpha: 1)
+        let paint = EventPaint(blue)
+        let canvas = Theme.canvasColors
+        XCTAssertEqual(paint.fill(dark: false).alpha, 1)
+        XCTAssertEqual(paint.fill(dark: true).alpha, 1)
+        XCTAssertEqual(paint.fill(dark: false), Theme.over(blue.copy(alpha: Theme.eventFillAlpha(dark: false))!, canvas.light))
+        XCTAssertEqual(paint.fill(dark: true), Theme.over(blue.copy(alpha: Theme.eventFillAlpha(dark: true))!, canvas.dark))
+    }
 }

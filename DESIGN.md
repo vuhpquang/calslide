@@ -63,10 +63,10 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Today's background | accent at `Theme.todayWashAlpha` over the canvas (pre-composited, opaque) | 7 % | 14 % |
 | Now line, overlap dot | `Theme.now` | `#E5484D` | `#FF6B6F` |
 | Weekend column tint | `Theme.weekend` | black 2.5 % | white 3 % |
-| Event fill | `Theme.eventFill(color)` | calendar colour at 18 % | calendar colour at 34 % |
+| Event fill | `Theme.eventFill(color)`; the canvas composites it over the canvas into one opaque colour (`EventPaint`), so an event keeps its hue on today's background and the weekend wash | calendar colour at 18 % | calendar colour at 34 % |
 | Event stripe | calendar colour, solid, 3 pt | | |
 | Text | `NSColor.labelColor`, `.secondaryLabelColor`, `.tertiaryLabelColor` | system | system |
-| Canvas secondary / tertiary text | `Theme.readableText(_:on:)`: the system colour made just opaque enough for 4.5:1 on the canvas, weekend wash, today's background and card; tertiary never stronger than secondary; `Theme.secondaryText` is the same for SwiftUI text on the canvas (the access states) | ≈ black 55 % | ≈ white 55 % |
+| Canvas secondary / tertiary text | `Theme.readableText(_:on:)`: the system colour made just opaque enough for 4.5:1 on the canvas, weekend wash, today's background and card; tertiary never stronger than secondary; a Tiles day outside the month draws its text opaque in `outsideText`, readable over any calendar's faded fill (`Theme.outsideSurfaces`); `Theme.secondaryText` is the same for SwiftUI text on the canvas (the access states) | ≈ black 55 % | ≈ white 55 % |
 | Lines | `NSColor.separatorColor` | system | system |
 | Open-day card | `NSColor.controlBackgroundColor` + separator stroke | system | system |
 
@@ -173,7 +173,8 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   radius `card`). Its stacked rows grow to `agendaRow` and show the location on a second line.
 - **Tiles (month grid):** one month as weeks × 7 under a strip of weekday names, separator lines between
   tiles, the weekend wash, and per tile: the date (`.title3` semibold; today on the accent badge; the
-  month's short name beside the 1st; days of other months tertiary with their content at 45 %), the week's
+  month's short name beside the 1st; days of other months tertiary with their fills and stripes at 45 % and
+  their text opaque in the readable `outsideText`), the week's
   all-day bars spanning their days, then the day's events as stacked rows (detail by tile width, "+N more"
   on its own line; a tile squeezed by the slide falls back to coloured ticks, so a busy day never looks
   empty). Time slots on: events by hour inside the tile as coloured ticks (an hour is too short
@@ -305,15 +306,14 @@ What can't draw into a cached bitmap is laid out from the same views instead (`U
 - Full `design-check` loop (Task 10, 2026-11-29): every state above, light + dark, three rounds; fixed:
   calm tinted ticks in the month time-slot view, ticks instead of a lone "+N more" in squeezed tiles, the
   Tiles agenda labels paired with their rail blocks, no "C…" titles, canvas secondary/tertiary text raised to
-  4.5:1, fixture trips matching their flights.
+  4.5:1, fixture trips matching their flights; fix round 1: readable out-of-month titles in Tiles, opaque
+  event fills so today's column keeps the calendar hues.
 - Offscreen renders differ from the live window in a few native details: segmented controls and switches
   draw their "on" state grey (the app isn't active), the toolbar shows its items without the glass, the
   Settings sidebar's selection is a stand-in. The real look is checked in the preview install.
 - app-shell's About links render in the system link blue, not the accent `AppIdentity.calSlide` passes
   (`Link` ignores `.tint` here); an app-shell matter, not CalSlide's. A bare `.build` binary shows
   "Version 0.0.0 (0)"; the built `.app` shows the real version.
-- Days outside the month in Tiles keep their content at 45 % on purpose (like Calendar's faded days), so that
-  text is below 4.5:1; their dates use the readable tertiary.
 - Hour labels sit on an 85 % canvas backdrop over the events: legible, but their contrast depends on the block
   behind them.
 - In the compact header tier, the month's name under the 1st's date runs into the next column (a deliberate

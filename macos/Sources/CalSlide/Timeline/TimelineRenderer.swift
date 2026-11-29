@@ -14,10 +14,14 @@ struct EventPaint: @unchecked Sendable {
     private let fills: (light: CGColor, dark: CGColor)
     private let ticks: (light: CGColor, dark: CGColor)
 
+    /// The fill is the tint composited over the canvas into one opaque colour, so an event keeps its hue on
+    /// today's background and the weekend wash (a translucent fill blended with the teal wash turned muddy).
+    @MainActor
     init(_ color: CGColor) {
         solid = color
-        fills = (color.copy(alpha: Theme.eventFillAlpha(dark: false)) ?? color,
-                 color.copy(alpha: Theme.eventFillAlpha(dark: true)) ?? color)
+        let canvas = Theme.canvasColors
+        fills = (Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: false)) ?? color, canvas.light),
+                 Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: true)) ?? color, canvas.dark))
         ticks = (color.copy(alpha: Theme.eventTickAlpha(dark: false)) ?? color,
                  color.copy(alpha: Theme.eventTickAlpha(dark: true)) ?? color)
     }
@@ -141,6 +145,9 @@ struct TimelinePalette {
     let todayWash, todayWashWeekend: CGColor
     /// The accent for small text (≥ 4.5:1 on the canvas).
     let accentText: CGColor
+    /// Text of a Tiles day outside the month, drawn at full opacity over content faded to
+    /// `Theme.Tiles.outsideAlpha`: ≥ 4.5:1 on every surface with any calendar's faded fill on it.
+    let outsideText: CGColor
 
     /// Resolves the tokens under `appearance` (dynamic colours need the drawing appearance set).
     @MainActor
@@ -150,9 +157,9 @@ struct TimelinePalette {
             let dark = Theme.isDark(appearance)
             let canvas = Theme.canvas.cgColor
             let accent = Theme.accent.cgColor
-            let weekend = over(Theme.weekend.cgColor, canvas)
+            let weekend = Theme.over(Theme.weekend.cgColor, canvas)
             let wash = accent.copy(alpha: Theme.todayWashAlpha(dark: dark)) ?? accent
-            let todayWash = over(wash, canvas), todayWashWeekend = over(wash, weekend)
+            let todayWash = Theme.over(wash, canvas), todayWashWeekend = Theme.over(wash, weekend)
             let surfaces = [canvas, weekend, todayWash, todayWashWeekend, Theme.card.cgColor]
                 .compactMap { NSColor(cgColor: $0) }
             let secondary = Theme.readableText(.secondaryLabelColor, on: surfaces)
@@ -160,6 +167,7 @@ struct TimelinePalette {
             if tertiary.alphaComponent > secondary.alphaComponent {
                 tertiary = tertiary.withAlphaComponent(secondary.alphaComponent)  // never stronger than secondary
             }
+            let outside = Theme.outsideSurfaces(surfaces, canvas: NSColor(cgColor: canvas) ?? .white, dark: dark)
             palette = TimelinePalette(
                 isDark: dark,
                 canvas: canvas, card: Theme.card.cgColor, separator: NSColor.separatorColor.cgColor,
@@ -167,21 +175,10 @@ struct TimelinePalette {
                 accent: accent,
                 onAccent: Theme.onAccent.cgColor, now: Theme.now.cgColor,
                 weekend: weekend, todayWash: todayWash, todayWashWeekend: todayWashWeekend,
-                accentText: Theme.accentText.cgColor)
+                accentText: Theme.accentText.cgColor,
+                outsideText: Theme.readableText(.tertiaryLabelColor, on: surfaces + outside).cgColor)
         }
         return palette!
-    }
-
-    /// `top` composited over the opaque `bottom`, as one opaque colour: filling a translucent wash over
-    /// full-height columns every frame costs more than everything else the canvas draws.
-    private static func over(_ top: CGColor, _ bottom: CGColor) -> CGColor {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let t = top.converted(to: space, intent: .defaultIntent, options: nil)?.components, t.count == 4,
-              let b = bottom.converted(to: space, intent: .defaultIntent, options: nil)?.components, b.count == 4
-        else { return top }
-        let a = t[3]
-        return CGColor(srgbRed: t[0] * a + b[0] * (1 - a), green: t[1] * a + b[1] * (1 - a),
-                       blue: t[2] * a + b[2] * (1 - a), alpha: 1)
     }
 }
 
@@ -294,6 +291,8 @@ final class TimelineRenderer {
     let text = TextCache()
     /// Where the last frame drew the hour range (nil without time slots, or in Tiles without an open tile).
     var hourArea: HourArea?
+    /// Set while drawing a Tiles day outside the month (fills faded): every text uses this colour, opaque.
+    var outsideText: CGColor?
 
     /// Draws `frame` into `ctx` (flipped: origin top-left, y down). Returns the event hit regions.
     @discardableResult
@@ -846,6 +845,16 @@ final class TimelineRenderer {
     func put(_ string: String, _ style: TextStyle, x: CGFloat, baseline: CGFloat, maxWidth: CGFloat,
                      _ color: CGColor, _ ctx: CGContext) -> CGFloat {
         guard let (line, width) = text.line(string, style, maxWidth: maxWidth) else { return 0 }
+        if let outside = outsideText {
+            // A faded day outside the month: its text stays opaque and readable.
+            ctx.saveGState()
+            ctx.setAlpha(1)
+            ctx.setFillColor(outside)
+            ctx.textPosition = CGPoint(x: x, y: baseline)
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+            return width
+        }
         ctx.setFillColor(color)
         ctx.textPosition = CGPoint(x: x, y: baseline)
         CTLineDraw(line, ctx)

@@ -50,7 +50,8 @@ enum Theme {
     /// The open day's agenda card (with a separator stroke).
     static let card = NSColor.controlBackgroundColor
 
-    /// An event's fill: its calendar colour as a tint, stronger in dark mode so it stays visible.
+    /// An event's fill: its calendar colour as a tint, stronger in dark mode so it stays visible. (The canvas
+    /// composites it over the canvas into an opaque colour: `EventPaint`.)
     static func eventFill(_ color: NSColor) -> NSColor {
         NSColor(name: nil) { appearance in
             color.withAlphaComponent(eventFillAlpha(dark: isDark(appearance)))
@@ -74,6 +75,39 @@ enum Theme {
     }
 
     static let textAlphaStep: CGFloat = 0.01
+
+    /// The surfaces a faded Tiles day outside the month can put text on: each surface with the darkest and the
+    /// lightest possible event fill (black or white tint, composited over the canvas) faded on top of it, so
+    /// `readableText` over them holds for any calendar colour.
+    static func outsideSurfaces(_ surfaces: [NSColor], canvas: NSColor, dark: Bool) -> [NSColor] {
+        let extremes = [NSColor.black, NSColor.white].map {
+            AccentChoice.mix($0, over: canvas, alpha: eventFillAlpha(dark: dark))
+        }
+        return surfaces.flatMap { surface in extremes.map { AccentChoice.mix($0, over: surface, alpha: Tiles.outsideAlpha) } }
+    }
+
+    /// The canvas colour in light and dark, for colours pre-composited over it (event fills).
+    @MainActor static var canvasColors: (light: CGColor, dark: CGColor) {
+        func resolved(_ name: NSAppearance.Name) -> CGColor {
+            var color = canvas.cgColor
+            NSAppearance(named: name)?.performAsCurrentDrawingAppearance { color = canvas.cgColor }
+            return color
+        }
+        return (resolved(.aqua), resolved(.darkAqua))
+    }
+
+    /// `top` composited over the opaque `bottom`, as one opaque colour: filling a translucent wash over
+    /// full-height columns every frame costs more than everything else the canvas draws, and a translucent
+    /// event fill takes on the hue of whatever wash is under it.
+    static func over(_ top: CGColor, _ bottom: CGColor) -> CGColor {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let t = top.converted(to: space, intent: .defaultIntent, options: nil)?.components, t.count == 4,
+              let b = bottom.converted(to: space, intent: .defaultIntent, options: nil)?.components, b.count == 4
+        else { return top }
+        let a = t[3]
+        return CGColor(srgbRed: t[0] * a + b[0] * (1 - a), green: t[1] * a + b[1] * (1 - a),
+                       blue: t[2] * a + b[2] * (1 - a), alpha: 1)
+    }
 
     /// Secondary text on the canvas in SwiftUI (the access states): `readableText` on the canvas, per appearance.
     static let secondaryText = NSColor(name: "calslide.secondaryText") { appearance in

@@ -26,12 +26,13 @@ swift build -c release && CALSLIDE_BENCH=1 .build/release/CalSlide     # timelin
 The slide must hold 120 Hz: a timeline frame (frame build + draw) has an 8.3 ms p95 budget.
 `CALSLIDE_BENCH=1` sweeps the open day across a 31-day month (120 steps × 3) at 1180 × 622 pt, 2×, then
 the open tile across the month grid row by row, and prints p50/p95. Release build, 2026-11-29 (Apple
-silicon, after the Task 10 polish): **timeline stacked p50 2.5 ms / p95 3.0 ms; time slots p50 3.7 ms / p95
-4.2 ms; tiles stacked p50 5.1 ms / p95 5.7 ms; tiles time slots p50 2.7 ms / p95 3.0 ms**; the frame build is ~0.02 ms (everything
+silicon, after the Task 10 polish): **timeline stacked p50 2.0 ms / p95 2.3 ms; time slots p50 2.9 ms / p95
+3.1 ms; tiles stacked p50 3.0 ms / p95 3.4 ms; tiles time slots p50 2.4 ms / p95 2.6 ms**; the frame build is ~0.02 ms (everything
 per-day is cached per store revision). Tiles stacked costs most: ~35 tiles of text whose truncation
 changes as the slide resizes them (truncated lines are cached per 2 pt width bucket).
 What it cost before: translucent fills over full-height columns (the weekend wash) dominated at 6–7 ms
-p95; the palette now pre-composites it into an opaque colour. Keep large fills opaque. The palette is
+p95; the palette now pre-composites it into an opaque colour. Event fills are opaque too (composited over the
+canvas), which took tiles stacked from 5.7 to 3.4 ms p95. Keep large fills opaque. The palette is
 resolved once per appearance and each calendar's fill/tick colours once per store revision.
 
 ## Layout
