@@ -1,0 +1,183 @@
+// Timeline/OverviewBand.swift — the year overview band (DESIGN.md §5): one bar per day of the year by busy
+// hours, an all-day mark under days with an all-day event, month labels, a now tick and the visible span
+// outlined in the accent. Click or drag centres the span there.
+import AppKit
+import CalSlideCore
+import Observation
+import SwiftUI
+
+@MainActor
+final class OverviewBand: NSView {
+    let model: TimelineModel
+    let calendars: CalendarStore
+    private let text = TextCache()
+
+    /// Busy hours and all-day colours of the shown year, per store revision.
+    private var cacheKey: (year: Int, revision: Int)?
+    private var busy: [Double] = []
+    private var allDay: [CGColor?] = []
+    /// The year a drag started in, so the band doesn't switch years under the pointer.
+    private var dragYear: Int?
+
+    init(model: TimelineModel, store: CalendarStore) {
+        self.model = model
+        self.calendars = store
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        setAccessibilityRole(.slider)
+        setAccessibilityLabel(String(localized: "Year overview"))
+        observe()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    private func observe() {
+        withObservationTracking {
+            _ = model.span
+            _ = calendars.revision
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.needsDisplay = true
+                self?.observe()
+            }
+        }
+    }
+
+    // MARK: Geometry
+
+    private func yearDays(_ year: Int) -> (first: Int, count: Int) {
+        let cal = model.indexer.calendar
+        let jan1 = cal.date(from: DateComponents(year: year, month: 1, day: 1)) ?? Date()
+        let next = cal.date(from: DateComponents(year: year + 1, month: 1, day: 1)) ?? Date()
+        let first = model.indexer.index(of: jan1)
+        return (first, model.indexer.index(of: next) - first)
+    }
+
+    private var inset: CGFloat { Theme.Overview.inset }
+
+    // MARK: Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        render(in: ctx)
+    }
+
+    func render(in ctx: CGContext) {
+        let p = TimelinePalette.resolve(for: effectiveAppearance)
+        let w = bounds.width, h = bounds.height
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.setFillColor(p.canvas)
+        ctx.fill(bounds)
+
+        let year = dragYear ?? model.overviewYear
+        let (first, n) = yearDays(year)
+        refreshCache(year: year, first: first, count: n)
+        let k = (w - 2 * inset) / CGFloat(n)
+        let barsTop = Theme.Overview.barsTop
+        let barsBottom = h - Theme.Overview.barsBottomInset
+        let maxBar = barsBottom - barsTop - 2
+
+        // Bars, one per day.
+        for i in 0..<n where busy[i] > 0 {
+            let b = min(busy[i] / Theme.Overview.busyFull, 1)
+            let alpha = Theme.Overview.barMinAlpha + (Theme.Overview.barMaxAlpha - Theme.Overview.barMinAlpha) * CGFloat(b)
+            let bh = max(CGFloat(b) * maxBar, 1)
+            ctx.setFillColor(p.accent.copy(alpha: alpha) ?? p.accent)
+            ctx.fill(CGRect(x: inset + CGFloat(i) * k, y: barsBottom - bh,
+                            width: max(k - Theme.Overview.barGap, Theme.Overview.minBarWidth), height: bh))
+        }
+        // All-day marks.
+        for i in 0..<n {
+            guard let color = allDay[i] else { continue }
+            ctx.setFillColor(color)
+            ctx.fill(CGRect(x: inset + CGFloat(i) * k, y: h - Theme.Overview.allDayMark - 2,
+                            width: max(k, 1), height: Theme.Overview.allDayMark))
+        }
+        // Month ticks and labels.
+        let cal = model.indexer.calendar
+        let font = TextStyle.smallStrong.font
+        for m in 1...12 {
+            guard let date = cal.date(from: DateComponents(year: year, month: m, day: 1)) else { continue }
+            let x = (inset + CGFloat(model.indexer.index(of: date) - first) * k).rounded()
+            ctx.setFillColor(p.separator)
+            ctx.fill(CGRect(x: x, y: 2, width: Theme.Size.gridLine, height: h - 4))
+            if let (line, _) = text.line(cal.shortMonthSymbols[m - 1], .smallStrong, maxWidth: k * 28) {
+                ctx.setFillColor(p.secondary)
+                ctx.textPosition = CGPoint(x: x + 3, y: 2 + font.ascender)
+                CTLineDraw(line, ctx)
+            }
+        }
+        // The visible span.
+        let span = model.span
+        let spanRect = CGRect(x: inset + CGFloat(span.start - Double(first)) * k, y: barsTop,
+                              width: CGFloat(span.dayCount) * k, height: barsBottom - barsTop + 2)
+        ctx.saveGState()
+        ctx.clip(to: bounds.insetBy(dx: 1, dy: 0))
+        ctx.addPath(CGPath(roundedRect: spanRect.insetBy(dx: 0.75, dy: 0.75), cornerWidth: Theme.Radius.spanOutline,
+                           cornerHeight: Theme.Radius.spanOutline, transform: nil))
+        ctx.setStrokeColor(p.accent)
+        ctx.setLineWidth(Theme.Size.spanOutlineWidth)
+        ctx.strokePath()
+        ctx.restoreGState()
+        // Now.
+        let today = model.today
+        if today >= first && today < first + n {
+            ctx.setFillColor(p.now)
+            ctx.fill(CGRect(x: inset + CGFloat(today - first) * k, y: barsTop, width: Theme.Overview.nowTick,
+                            height: barsBottom - barsTop))
+        }
+        // Bottom rule.
+        ctx.setFillColor(p.separator)
+        ctx.fill(CGRect(x: 0, y: h - Theme.Size.gridLine, width: w, height: Theme.Size.gridLine))
+    }
+
+    private func refreshCache(year: Int, first: Int, count: Int) {
+        if let key = cacheKey, key.year == year, key.revision == calendars.revision, busy.count == count { return }
+        cacheKey = (year, calendars.revision)
+        busy = (0..<count).map { calendars.busyHours(first + $0) }
+        allDay = (0..<count).map { i in
+            calendars.allDayColor(first + i).map { CGColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) }
+        }
+    }
+
+    // MARK: Input
+
+    override func mouseDown(with event: NSEvent) {
+        dragYear = model.overviewYear
+        select(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) { select(event) }
+
+    override func mouseUp(with event: NSEvent) {
+        select(event)
+        dragYear = nil
+        needsDisplay = true
+    }
+
+    private func select(_ event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let usable = bounds.width - 2 * inset
+        guard usable > 0, let year = dragYear else { return }
+        model.overviewSelect(fraction: Double((p.x - inset) / usable), year: year)
+    }
+}
+
+struct OverviewBandRepresentable: NSViewRepresentable {
+    let model: TimelineModel
+    let store: CalendarStore
+
+    func makeNSView(context: Context) -> OverviewBand { OverviewBand(model: model, store: store) }
+    func updateNSView(_ nsView: OverviewBand, context: Context) {}
+}

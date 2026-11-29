@@ -22,11 +22,12 @@ protocol EventSource: AnyObject {
 }
 
 enum DataSourceChoice {
-    /// Fixtures when `CALSLIDE_FIXTURES=1` or a snapshot run (`CALSLIDE_SNAPSHOT`), else the real calendars.
+    /// Fixtures when `CALSLIDE_FIXTURES=1`, a snapshot run (`CALSLIDE_SNAPSHOT`) or the bench
+    /// (`CALSLIDE_BENCH`), else the real calendars.
     @MainActor
     static func make(now: Date) -> EventSource {
         let env = ProcessInfo.processInfo.environment
-        if env["CALSLIDE_FIXTURES"] == "1" || env["CALSLIDE_SNAPSHOT"] != nil {
+        if env["CALSLIDE_FIXTURES"] == "1" || env["CALSLIDE_SNAPSHOT"] != nil || env["CALSLIDE_BENCH"] != nil {
             return FixtureSource(now: now)
         }
         return EventKitSource()

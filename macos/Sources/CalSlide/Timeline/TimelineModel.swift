@@ -259,6 +259,16 @@ final class TimelineModel {
         progressVelocity = 0
     }
 
+    /// Sets the slide directly, without the spring (snapshots and the bench).
+    func pose(focus: Double?, progress: Double) {
+        self.focus = focus
+        focusTarget = focus
+        self.progress = progress
+        progressTarget = progress
+        focusVelocity = 0
+        progressVelocity = 0
+    }
+
     /// Closes the details and the hover card (the things anchored to a spot that just moved).
     func closeCards() {
         if selectedEventID != nil { selectedEventID = nil }

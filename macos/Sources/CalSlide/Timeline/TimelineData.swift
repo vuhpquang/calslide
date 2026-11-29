@@ -1,0 +1,161 @@
+// Timeline/TimelineData.swift — builds the renderer's `TimelineFrame` from the model, the store and the
+// prefs. Everything that doesn't change while the pointer slides (bucketed events, overlaps, time-slot
+// frames, header strings, all-day rows) is cached per store revision, so a frame only lays out columns.
+import AppKit
+import CalSlideCore
+
+@MainActor
+final class TimelineData {
+    private let model: TimelineModel
+    private let calendars: CalendarStore
+    private let prefs: Prefs
+    private var indexer: DayIndexer { model.indexer }
+
+    private var revision = -1
+    private var hours = 0...24
+    private var hidden: Set<String> = []
+    private var contents: [Int: DayContent] = [:]
+    private var slotContents: [Int: DayContent] = [:]
+    private var headers: [Int: DayHeader] = [:]
+    private var colors: [String: CGColor] = [:]
+    private var allDayKey: ClosedRange<Int>?
+    private var allDayCache: (bars: [AllDayItem], rows: Int) = ([], 0)
+    private let timeFormatter: DateFormatter
+    private(set) var timeWidth: CGFloat = 0
+
+    init(model: TimelineModel, store: CalendarStore, prefs: Prefs) {
+        self.model = model
+        self.calendars = store
+        self.prefs = prefs
+        timeFormatter = DateFormatter()
+        timeFormatter.calendar = model.indexer.calendar
+        timeFormatter.timeZone = model.indexer.calendar.timeZone
+        timeFormatter.locale = model.indexer.calendar.locale ?? .current
+        timeFormatter.setLocalizedDateFormatFromTemplate("jmm")
+    }
+
+    /// The frame for the current state at `size`.
+    func frame(size: CGSize, text: TextCache) -> TimelineFrame {
+        refreshIfNeeded()
+        if timeWidth == 0 {
+            // The widest start time this locale prints (e.g. "22:58" or "10:58 PM").
+            let sample = indexer.calendar.date(bySettingHour: 22, minute: 58, second: 0, of: indexer.startOfDay(0))
+                ?? indexer.startOfDay(0)
+            timeWidth = ceil(text.width(timeFormatter.string(from: sample), .time))
+        }
+        let columns = model.columns(width: Double(size.width))
+        let slots = prefs.timeSlots
+        var days: [Int: DayContent] = [:]
+        var headerMap: [Int: DayHeader] = [:]
+        days.reserveCapacity(columns.count)
+        headerMap.reserveCapacity(columns.count)
+        for c in columns {
+            days[c.day] = content(c.day, slots: slots)
+            headerMap[c.day] = header(c.day)
+        }
+        let visible = (columns.first?.day ?? 0)...(columns.last?.day ?? 0)
+        let allDay = allDayBars(visible)
+        let today = model.today
+        var nowFraction: Double?
+        if slots {
+            let now = model.clock()
+            let start = hourDate(hours.lowerBound, of: today), end = hourDate(hours.upperBound, of: today)
+            let f = now.timeIntervalSince(start) / end.timeIntervalSince(start)
+            if f >= 0 && f <= 1 { nowFraction = f }
+        }
+        return TimelineFrame(size: size, columns: columns, today: today, nowFraction: nowFraction,
+                             cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
+                             headers: headerMap, days: days, allDay: allDay.bars, allDayRows: allDay.rows,
+                             timeWidth: timeWidth)
+    }
+
+    /// The calendar colour of a calendar id (grey when unknown).
+    func color(_ calendarID: String) -> CGColor {
+        refreshIfNeeded()
+        return colors[calendarID] ?? NSColor.systemGray.cgColor
+    }
+
+    func timeString(_ date: Date) -> String { timeFormatter.string(from: date) }
+
+    // MARK: Caches
+
+    private func refreshIfNeeded() {
+        let range = max(0, min(prefs.hourStart, 23))...max(1, min(prefs.hourEnd, 24))
+        let validRange = range.lowerBound < range.upperBound ? range : 0...24
+        guard calendars.revision != revision || validRange != hours || prefs.hiddenCalendars != hidden else { return }
+        revision = calendars.revision
+        hours = validRange
+        hidden = prefs.hiddenCalendars
+        contents.removeAll(keepingCapacity: true)
+        slotContents.removeAll(keepingCapacity: true)
+        allDayKey = nil
+        colors = [:]
+        for c in calendars.calendars {
+            colors[c.id] = CGColor(srgbRed: c.color.r, green: c.color.g, blue: c.color.b, alpha: c.color.a)
+        }
+    }
+
+    private func content(_ day: Int, slots: Bool) -> DayContent {
+        if slots, let hit = slotContents[day] { return hit }
+        if !slots, let hit = contents[day] { return hit }
+        let events = calendars.dayEvents(day)
+        let items = events.timed.map { e in
+            EventItem(id: e.id, title: e.title.isEmpty ? String(localized: "New Event") : e.title,
+                      location: (e.location?.isEmpty ?? true) ? nil : e.location,
+                      time: timeFormatter.string(from: e.start), color: color(e.calendarID))
+        }
+        var frames: [String: TimedFrame] = [:]
+        if slots {
+            for f in EventLayout.timedFrames(events, hours: hours, indexer: indexer) { frames[f.eventID] = f }
+        }
+        let built = DayContent(timed: items, overlaps: EventLayout.overlapping(events.timed), frames: frames)
+        if slots { slotContents[day] = built } else { contents[day] = built }
+        return built
+    }
+
+    private func header(_ day: Int) -> DayHeader {
+        if let hit = headers[day] { return hit }
+        let cal = indexer.calendar
+        let date = indexer.startOfDay(day)
+        let c = cal.dateComponents([.weekday, .day, .month, .weekOfYear], from: date)
+        let weekday = c.weekday ?? 1
+        let h = DayHeader(
+            weekdayLetter: cal.veryShortWeekdaySymbols[weekday - 1],
+            weekdayShort: cal.shortWeekdaySymbols[weekday - 1],
+            monthShort: cal.shortMonthSymbols[(c.month ?? 1) - 1],
+            date: String(c.day ?? 1),
+            dayOfMonth: c.day ?? 1,
+            isWeekend: cal.isDateInWeekend(date),
+            isFirstWeekday: weekday == cal.firstWeekday,
+            weekOfYear: c.weekOfYear ?? 1)
+        if headers.count > 4000 { headers.removeAll(keepingCapacity: true) }
+        headers[day] = h
+        return h
+    }
+
+    private func allDayBars(_ visible: ClosedRange<Int>) -> (bars: [AllDayItem], rows: Int) {
+        if allDayKey == visible { return allDayCache }
+        var seen = Set<String>()
+        var events: [CalEvent] = []
+        for d in visible {
+            for e in calendars.dayEvents(d).allDay where seen.insert(e.id).inserted { events.append(e) }
+        }
+        let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let bars = EventLayout.allDayRows(events, visible: visible, indexer: indexer)
+        let items = bars.compactMap { b -> AllDayItem? in
+            guard let e = byID[b.eventID] else { return nil }
+            return AllDayItem(id: e.id, title: e.title, color: color(e.calendarID), firstDay: b.firstDay,
+                              lastDay: b.lastDay, row: b.row)
+        }
+        let rows = (bars.map(\.row).max() ?? -1) + 1
+        allDayKey = visible
+        allDayCache = (items, rows)
+        return allDayCache
+    }
+
+    private func hourDate(_ hour: Int, of day: Int) -> Date {
+        if hour >= 24 { return indexer.startOfDay(day + 1) }
+        return indexer.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: indexer.startOfDay(day))
+            ?? indexer.startOfDay(day)
+    }
+}
