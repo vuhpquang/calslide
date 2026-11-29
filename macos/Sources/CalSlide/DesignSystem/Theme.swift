@@ -66,6 +66,8 @@ enum Theme {
         static let hoverDelay: Double = 0.12
         /// Gaussian falloff of the slide, in days.
         static let slideSigma: Double = 0.9
+        /// ω·t at which a critically damped spring is 98 % settled: ω = settleRatio / slideResponse.
+        static let settleRatio: Double = 5.83
     }
 
     // MARK: Helpers
