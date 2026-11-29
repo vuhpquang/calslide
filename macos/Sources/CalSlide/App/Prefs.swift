@@ -61,6 +61,16 @@ final class Prefs {
 
     var hourStart: Int { didSet { defaults.set(hourStart, forKey: Key.hourStart) } }
     var hourEnd: Int { didSet { defaults.set(hourEnd, forKey: Key.hourEnd) } }
+    /// Both hours at once, always valid (Settings sets it through `withStart` / `withEnd`).
+    var hourRange: HourRange {
+        get { HourRange(start: hourStart, end: hourEnd) }
+        set {
+            let valid = HourRange.sanitized(start: newValue.start, end: newValue.end)
+            if hourStart != valid.start { hourStart = valid.start }
+            if hourEnd != valid.end { hourEnd = valid.end }
+        }
+    }
+
     var weekNumbers: Bool { didSet { defaults.set(weekNumbers, forKey: Key.weekNumbers) } }
     var sidebarVisible: Bool { didSet { defaults.set(sidebarVisible, forKey: Key.sidebarVisible) } }
 
@@ -75,8 +85,10 @@ final class Prefs {
         timeSlots = defaults.object(forKey: Key.timeSlots) as? Bool ?? false
         span = defaults.data(forKey: Key.span).flatMap { try? JSONDecoder().decode(TimeSpan.self, from: $0) }
         hiddenCalendars = Set(defaults.stringArray(forKey: Key.hiddenCalendars) ?? [])
-        hourStart = defaults.object(forKey: Key.hourStart) as? Int ?? 0
-        hourEnd = defaults.object(forKey: Key.hourEnd) as? Int ?? 24
+        let hours = HourRange.sanitized(start: defaults.object(forKey: Key.hourStart) as? Int ?? HourRange.all.start,
+                                        end: defaults.object(forKey: Key.hourEnd) as? Int ?? HourRange.all.end)
+        hourStart = hours.start
+        hourEnd = hours.end
         weekNumbers = defaults.object(forKey: Key.weekNumbers) as? Bool ?? false
         sidebarVisible = defaults.object(forKey: Key.sidebarVisible) as? Bool ?? false
     }

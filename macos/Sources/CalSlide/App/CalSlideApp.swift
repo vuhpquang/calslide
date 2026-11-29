@@ -14,15 +14,18 @@ struct CalSlideApp: App {
 
     var body: some Scene {
         Window("CalSlide", id: "main") {
-            MainWindowContent(env: .shared)
+            MainView(env: .shared)
                 .frame(minWidth: Theme.Size.windowMinimum.width, minHeight: Theme.Size.windowMinimum.height)
         }
         .defaultSize(width: 1180, height: 720)
         .defaultLaunchBehavior(Snapshot.isRequested || Bench.isRequested ? .suppressed : .automatic)
-        .commands { AppCommands() }
+        .commands {
+            AppCommands()
+            ViewCommands(menu: .shared)
+        }
 
         Settings {
-            SettingsShell(app: .calSlide, updater: Updater.shared, panes: [],
+            SettingsShell(app: .calSlide, updater: Updater.shared, panes: CalSlideSettings.panes(env: .shared),
                           selection: $settingsPane, onWhatsNew: { Shell.showWhatsNew() })
         }
     }
@@ -45,40 +48,18 @@ struct AppCommands: Commands {
     }
 }
 
-/// The main window until Task 9 builds the real chrome: the timeline plus a minimal toolbar.
-struct MainWindowContent: View {
-    let env: AppEnvironment
-
-    var body: some View {
-        TimelineScreen(env: env)
-            .navigationTitle(env.timeline.title)
-            .toolbar {
-                ToolbarItemGroup(placement: .navigation) {
-                    Button { env.timeline.key(.left) } label: { Image(systemName: "chevron.left") }
-                        .help("Previous")
-                    Button("Today") { env.timeline.goToToday() }
-                    Button { env.timeline.key(.right) } label: { Image(systemName: "chevron.right") }
-                        .help("Next")
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Picker("View", selection: Binding(
-                        get: { env.prefs.view },
-                        set: { env.timeline.setView($0) })) {
-                        Text("Timeline").tag(ViewMode.timeline)
-                        Text("Tiles").tag(ViewMode.tiles)
-                    }
-                    .pickerStyle(.segmented)
-                    Picker("Interaction", selection: Binding(
-                        get: { env.prefs.interaction },
-                        set: { env.timeline.setInteraction($0) })) {
-                        Text("Slide").tag(Interaction.slide)
-                        Text("Click").tag(Interaction.click)
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("Time slots", isOn: Binding(get: { env.prefs.timeSlots }, set: { env.prefs.timeSlots = $0 }))
-                        .toggleStyle(.button)
-                }
-            }
+/// CalSlide's own Settings pages, before app-shell's Updates and About.
+@MainActor
+enum CalSlideSettings {
+    static func panes(env: AppEnvironment) -> [SettingsKit.SettingsPane] {
+        [
+            SettingsKit.SettingsPane(id: "general", title: String(localized: "General"), systemImage: "gearshape") {
+                GeneralPane(env: env)
+            },
+            SettingsKit.SettingsPane(id: "calendars", title: String(localized: "Calendars"), systemImage: "calendar") {
+                CalendarsPane(env: env)
+            },
+        ]
     }
 }
 
@@ -103,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.shared.startAutomaticChecks()
         WhatsNewTracker.shared.evaluateLaunch()
         if WhatsNewTracker.shared.pendingVersion != nil { Shell.showWhatsNew() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if !isHeadless { AppEnvironment.shared.spanAutosave?.flush() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !isHeadless }

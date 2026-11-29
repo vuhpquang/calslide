@@ -9,6 +9,7 @@ final class AppEnvironment {
     static let shared: AppEnvironment = {
         let env = AppEnvironment(source: DataSourceChoice.make(now: Date()), defaults: CalSlideDefaults.store)
         env.followReduceMotion()
+        env.spanAutosave = SpanAutosave(model: env.timeline) { [weak prefs = env.prefs] in prefs?.span = $0 }
         return env
     }()
 
@@ -16,6 +17,8 @@ final class AppEnvironment {
     let prefs: Prefs
     let store: CalendarStore
     let timeline: TimelineModel
+    /// Saves the visible span once it settles (the app's environment only; snapshots and tests don't save).
+    var spanAutosave: SpanAutosave?
 
     init(source: EventSource, defaults: UserDefaults, calendar: Calendar = .current,
          reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,

@@ -2,9 +2,15 @@
 // (now = 2026-12-09 10:30 local), light and dark, as <dir>/<state>-{light,dark}.png, then quits.
 // Never touches the real calendars or the installed app. Task 10 adds the remaining states.
 // `CALSLIDE_SNAPSHOT_WEEKNUMBERS=1` turns week numbers on for the run (they're off by default).
+// Whole windows (toolbar, sidebar, Settings, access states) are real windows parked off screen, captured with
+// `screencapture -l`; `menus.txt` lists the View menu's items, shortcuts, checkmarks and enabled state.
+import AboutKit
 import AppKit
+import AppShellCore
 import CalSlideCore
+import SettingsKit
 import SwiftUI
+import UpdaterKit
 
 /// A fixture-backed environment at a fixed "now", for snapshots and the bench.
 @MainActor
@@ -80,6 +86,119 @@ enum Snapshot {
             renderSwiftUI(HoverCardView(content: card), appearance: appearance,
                           to: dir.appendingPathComponent("hover-card-\(mode).png"))
         }
+
+        await renderChrome(env, dir: dir)
+    }
+
+    // MARK: Window chrome (Task 9)
+
+    /// The main window with its toolbar (and sidebar), the access states, the Settings panes, the View menu.
+    private static func renderChrome(_ env: AppEnvironment, dir: URL) async {
+        prepare(.monthStacked, env)
+        await env.store.waitForLoads()
+        let window = Theme.Size.windowDefault
+        env.prefs.sidebarVisible = false
+        renderWindow(dir, "window", window, MainView(env: env, frameAutosaveName: nil))
+        env.prefs.sidebarVisible = true
+        renderWindow(dir, "window-sidebar", window, MainView(env: env, frameAutosaveName: nil))
+        env.prefs.sidebarVisible = false
+
+        for (name, access, calendars) in [("access-request", CalendarAccess.notDetermined, false),
+                                          ("access-denied", .denied, false),
+                                          ("no-calendars", .granted, false)] {
+            let source = StateSource(access: access, calendars: calendars ? FixtureSource.calendarInfos : [])
+            let stateEnv = AppEnvironment(source: source, defaults: CalSlideDefaults.store, reduceMotion: false,
+                                          clock: { FixtureEnvironment.now })
+            renderWindow(dir, name, window, MainView(env: stateEnv, frameAutosaveName: nil))
+        }
+
+        let updater = Updater(app: .calSlide, matcher: .dmg,
+                              settings: UserDefaultsUpdateSettings(defaults: CalSlideDefaults.store),
+                              transport: UpToDateTransport())
+        await updater.checkNow(userInitiated: true)
+        let panes = CalSlideSettings.panes(env: env)
+        let settingsSize = CGSize(width: ShellTokens.Size.settingsWidth, height: ShellTokens.Size.settingsHeight)
+        for pane in ["general", "calendars", SettingsShell.updatesPaneID, SettingsShell.aboutPaneID] {
+            renderWindow(dir, "settings-\(pane)", settingsSize,
+                         SettingsShell(app: .calSlide, updater: updater, panes: panes, selection: .constant(pane)))
+        }
+
+        await dumpViewMenu(to: dir.appendingPathComponent("menus.txt"))
+    }
+
+    /// A real titled window with its toolbar, parked below every window with one pixel on screen (a window
+    /// entirely off screen can't be captured), captured by window id.
+    private static func renderWindow<V: View>(_ dir: URL, _ name: String, _ size: CGSize, _ view: V) {
+        for (mode, appearance) in appearances {
+            let window = ParkedWindow(contentRect: CGRect(origin: .zero, size: size),
+                                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                      backing: .buffered, defer: false)
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+            window.appearance = NSAppearance(named: appearance)
+            window.isReleasedWhenClosed = false
+            let controller = NSHostingController(rootView: view.frame(width: size.width, height: size.height))
+            controller.sceneBridgingOptions = [.toolbars, .title]
+            window.contentViewController = controller
+            window.setContentSize(size)
+            window.orderFrontRegardless()
+            window.setFrameOrigin(ParkedWindow.hiddenOrigin(for: window.frame.size))
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            let url = dir.appendingPathComponent("\(name)-\(mode).png")
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
+            try? capture.run()
+            capture.waitUntilExit()
+            print("snapshot: \(url.lastPathComponent) \(Int(window.frame.width))×\(Int(window.frame.height))")
+            window.orderOut(nil)
+            window.contentViewController = nil
+            window.close()
+        }
+    }
+
+    /// Runs the main run loop for a while (AppKit and SwiftUI layout, menu updates).
+    private static func spin(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// The View menu as the app shows it: default state, then with everything switched (Tiles, Click,
+    /// time slots, sidebar) to check that checkmarks, titles and enabled states follow.
+    private static func dumpViewMenu(to url: URL) async {
+        let shared = AppEnvironment.shared
+        func describe(_ heading: String) async -> String {
+            // Main-actor tasks (the menu model re-reading the prefs) only run when this task yields.
+            try? await Task.sleep(for: .milliseconds(300))
+            spin(0.3)
+            guard let view = NSApp.mainMenu?.items.first(where: { $0.submenu?.title == "View" })?.submenu else {
+                return "\(heading)\n  (no View menu)\n"
+            }
+            view.delegate?.menuNeedsUpdate?(view)
+            view.update()
+            var lines = [heading]
+            for item in view.items {
+                if item.isSeparatorItem { lines.append("  ----"); continue }
+                var mods = ""
+                if item.keyEquivalentModifierMask.contains(.control) { mods += "⌃" }
+                if item.keyEquivalentModifierMask.contains(.option) { mods += "⌥" }
+                if item.keyEquivalentModifierMask.contains(.shift) { mods += "⇧" }
+                if item.keyEquivalentModifierMask.contains(.command) { mods += "⌘" }
+                let key = item.keyEquivalent.isEmpty ? "" : " \(mods)\(item.keyEquivalent.uppercased())"
+                let check = item.state == .on ? "✓ " : "  "
+                lines.append("  \(check)\(item.title)\(key)\(item.isEnabled ? "" : "  [disabled]")")
+            }
+            return lines.joined(separator: "\n") + "\n"
+        }
+        var out = await describe("Default (Timeline, Slide, time slots off, sidebar hidden):")
+        shared.timeline.setView(.tiles)
+        shared.timeline.setInteraction(.click)
+        shared.prefs.timeSlots = true
+        shared.prefs.sidebarVisible = true
+        out += await describe("Tiles, Click, time slots on, sidebar shown:")
+        shared.timeline.setView(.timeline)
+        shared.timeline.span = TimeSpan(start: shared.timeline.span.start, dayCount: TimeSpan.minDays)
+        out += await describe("Timeline at 7 days (zoom in disabled):")
+        try? out.write(to: url, atomically: true, encoding: .utf8)
+        print("snapshot: \(url.lastPathComponent)")
     }
 
     private static func prepare(_ state: TimelineState, _ env: AppEnvironment) {
@@ -158,6 +277,47 @@ enum Snapshot {
         print("snapshot: \(url.lastPathComponent) \(Int(view.bounds.width))×\(Int(view.bounds.height))")
         window.contentView = nil
     }
+}
+
+/// A window that may sit where AppKit wouldn't put one (one pixel on screen, below everything).
+final class ParkedWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    static func hiddenOrigin(for size: NSSize) -> NSPoint {
+        let screen = NSScreen.screens.first?.frame ?? .zero
+        return NSPoint(x: screen.minX - size.width + 1, y: screen.minY - size.height + 1)
+    }
+}
+
+/// An event source stuck in one access state, for the access-state renders.
+@MainActor
+final class StateSource: EventSource {
+    let access: CalendarAccess
+    private let list: [CalendarInfo]
+    var onChange: (@MainActor () -> Void)?
+
+    init(access: CalendarAccess, calendars: [CalendarInfo]) {
+        self.access = access
+        list = calendars
+    }
+
+    func requestAccess() async -> CalendarAccess { access }
+    func calendars() -> [CalendarInfo] { access == .granted ? list : [] }
+    func events(in range: Range<Date>) async -> [CalEvent] { [] }
+}
+
+/// Offline updater for the Settings renders: the latest release is the running version.
+struct UpToDateTransport: UpdateTransport {
+    func latestRelease(repo: String, userAgent: String) async throws -> Release {
+        Release(tagName: "v\(AppIdentity.calSlide.version)", body: nil, publishedAt: nil,
+                assets: [.init(name: "CalSlide.dmg", url: URL(string: "https://example.invalid/CalSlide.dmg")!)])
+    }
+
+    func release(repo: String, tag: String, userAgent: String) async throws -> Release {
+        try await latestRelease(repo: repo, userAgent: userAgent)
+    }
+
+    func download(_ url: URL) async throws -> URL { throw URLError(.cancelled) }
 }
 
 final class FlippedView: NSView {

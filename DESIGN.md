@@ -71,7 +71,7 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Radius `Theme.Radius` | event 5 · allDay 4 · card 10 · todayBadge 7 · spanOutline 4 · compactBadge 5 · swatch 2.5 · slotTick 2 · hourLabel 3 |
 |---|---|
 
-| Size `Theme.Size` | overview 46 · header 50 · toolbar 52 · allDayRow 17 (max 3 rows) · allDayBar 15 · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 · eventStripe 3 · overlapDot 3 · nowLine 2 · nowDot 4 · contentInset 6 · cardInset 2 × 4 · hoverCard 260 · detailPopover 320 |
+| Size `Theme.Size` | overview 46 · header 50 · toolbar 52 · allDayRow 17 (max 3 rows) · allDayBar 15 · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 · eventStripe 3 · overlapDot 3 · nowLine 2 · nowDot 4 · contentInset 6 · cardInset 2 × 4 · hoverCard 260 · detailPopover 320 · calendarSwatch 8 · statePanel 380 (access-state column) |
 |---|---|
 
 Canvas layout groups (all in `Theme.swift`; positions are on the 2/4/8 scale where the type allows):
@@ -136,9 +136,21 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
 - **Hover card (Click mode):** a native popover-style panel listing the day's events.
 - **Event details:** an `NSPopover` with title, when, calendar, location, meeting link, notes, attendees,
   a close button and "Open in Calendar".
-- **Toolbar:** native toolbar with the month title, ‹ Today ›, three segmented controls (Timeline |
-  Tiles, Slide | Click, Time slots) and zoom − +.
-- **Calendar sidebar:** stock `NavigationSplitView` sidebar of checkboxes grouped by account.
+- **Toolbar:** native toolbar with the month title (the window's navigation title: "December 2026",
+  "2026" at year zoom, "Nov – Dec 2026" / "Dec 2026 – Jan 2027" when a span shorter than a month crosses
+  one; `SpanTitle`), ‹ Today ›, the View and Interaction segmented controls, a Time slots button toggle and
+  zoom − + (disabled in Tiles and at 7 / 366 days). Every item has a tooltip naming its key. Hidden while
+  an access state shows.
+- **Calendar sidebar:** stock `NavigationSplitView` sidebar (hidden by default, ⌘⌥S, remembered) of stock
+  checkboxes grouped by account (sorted by account, then calendar), each labelled with an 8 pt swatch in
+  the calendar colour and the title; one borderless "Hide all" / "Show all" per account in its header.
+  Settings → Calendars is the same `CalendarList` in a grouped form.
+- **Access states:** replace the year band and the canvas: a left-aligned column (`statePanel` wide)
+  centred in the canvas, a `.title` SF Symbol (`calendar`, `calendar.badge.exclamationmark` when
+  denied), a `.title3` semibold line, a secondary explanation and one prominent button.
+- **View menu:** Timeline ⌘1, Tiles ⌘2 (checkmarked), Switch to Click/Slide ⌘⇧I, Time Slots ⌘⇧T
+  (checkmarked), Zoom In ⌘+, Zoom Out ⌘−, Today ⌘T, Calendar Sidebar ⌘⌥S (checkmarked; a fixed title,
+  because macOS 26 keeps a hidden ⌥⌘S "Toggle Sidebar" and a renamed SwiftUI item loses the shortcut).
 - **app-shell:** About window, Settings shell (General, Calendars, Updates, About), updater, What's New.
 
 ## 6. Layout and density
@@ -170,10 +182,11 @@ the canvas.
 
 ## 9. States
 
-- **No access yet:** a calm centred panel in the canvas with "Allow access".
-- **Denied:** says what happened, with "Open Privacy Settings".
+- **No access yet:** "See all your calendars in one strip", what CalSlide reads (and that it never
+  changes anything), "Allow access".
+- **Denied:** "CalSlide can't see your calendars", where to turn it on, "Open Privacy Settings".
 - **No calendars:** "No calendars yet", plus how to add accounts in System Settings → Internet
-  Accounts.
+  Accounts, "Open Internet Accounts".
 - **Empty day:** an empty column. The hover card says "No events".
 - **Loading a month:** the columns draw at once and events appear when the fetch lands, with no
   spinner (fetches are fast and local).
@@ -199,20 +212,27 @@ swift build
 CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 # → /tmp/calslide-shots/<state>-{light,dark}.png:
 #   timeline-month-stacked, timeline-month-slots, timeline-slide-open, timeline-click-card,
-#   timeline-week, timeline-year, tiles, tiles-slide, tiles-slots, detail-popover, hover-card, access-denied,
-#   access-request, settings-{general,calendars,updates,about}, about
+#   timeline-week, timeline-year, tiles, tiles-slide, tiles-slots, detail-popover, hover-card,
+#   window, window-sidebar, access-request, access-denied, no-calendars,
+#   settings-{general,calendars,updates,about}; plus menus.txt (the View menu in three states)
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```
 
 Snapshot runs use `FixtureSource` and a throwaway defaults domain. They never touch
-`/Applications/CalSlide.app`.
+`/Applications/CalSlide.app`. Whole windows (`window*`, access states, `settings-*`) are real windows parked
+one pixel on screen below everything and captured with `screencapture -l`, so they need Screen Recording
+for the terminal; they render as inactive windows (greyed toolbar, untinted controls).
 
 ## 12. Known gaps
 
 - Timeline renders (month stacked/slots, slide open, click open day, week, year, details, hover card)
   were checked light + dark when the canvas was built (2026-11-29), tiles (plain, slide open, time slots
-  with today open) when Tiles was built (2026-11-29); access states, Settings and About are not built yet.
-  The full `design-check` loop runs in Task 10.
+  with today open) when Tiles was built (2026-11-29); the window chrome, sidebar, access states and Settings
+  when they were built (2026-11-29). The full `design-check` loop runs in Task 10.
+- Window renders show an inactive window: the selected segments' accent and the prominent buttons'
+  colour are only visible in the real app. A bare `.build/debug` binary has no bundle, so the About pane
+  shows a generic icon and "Version 0.0.0 (0)"; the built `.app` shows the real ones.
+- The sidebar's width is SwiftUI's standard and isn't saved separately (spec goal 11 asks for it).
 - Tiles with time slots on is a time map: with the default 0–24 h range an hour is ~4 pt in a tile, so
   only the open tile shows titles. A narrower hour range in Settings gives more room.
 - `timeline-click-card` shows the opened day only: an `NSPopover` can't render offscreen, so the hover

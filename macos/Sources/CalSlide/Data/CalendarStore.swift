@@ -163,6 +163,16 @@ final class CalendarStore {
         applyHidden()
     }
 
+    /// Shows or hides several calendars at once (a whole account in the sidebar).
+    func setCalendars(_ ids: [String], hidden: Bool) {
+        if hidden {
+            prefs.hiddenCalendars.formUnion(ids)
+        } else {
+            prefs.hiddenCalendars.subtract(ids)
+        }
+        applyHidden()
+    }
+
     /// Picks up hidden-calendar changes made straight on `prefs` (e.g. by Settings).
     private func observeHidden() {
         withObservationTracking {

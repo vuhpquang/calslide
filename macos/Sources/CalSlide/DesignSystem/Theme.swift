@@ -89,6 +89,8 @@ enum Theme {
         /// Events listed in a hover card before "N more".
         static let hoverCardMaxEvents = 9
         static let calendarSwatch: CGFloat = 8
+        /// The column the access states (no access yet, denied, no calendars) are written in.
+        static let statePanel: CGFloat = 380
         static let windowDefault = CGSize(width: 1180, height: 720)
         static let windowMinimum = CGSize(width: 720, height: 480)
     }

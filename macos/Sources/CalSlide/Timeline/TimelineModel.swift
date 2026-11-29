@@ -225,18 +225,10 @@ final class TimelineModel {
         return tiles(size: CGSize(width: width, height: height)).last { $0.rect.contains(point) }
     }
 
-    /// Timeline: "December 2026" for spans up to ~4 months, "2026" (or "2026–2027") beyond. Tiles: the month.
-    var title: String {
-        let middle = indexer.startOfDay(middleDay)
-        if span.dayCount > 120 && !isTiles {
-            let first = indexer.calendar.component(.year, from: indexer.startOfDay(Int(span.start.rounded(.down))))
-            let last = indexer.calendar.component(.year, from: indexer.startOfDay(Int((span.end - 0.001).rounded(.down))))
-            return first == last ? String(first) : "\(first)–\(last)"
-        }
-        let style = Date.FormatStyle(calendar: indexer.calendar, timeZone: indexer.calendar.timeZone)
-            .month(.wide).year()
-        return middle.formatted(style)
-    }
+    /// The window title: the month, the year(s) at year zoom, or both months when a short span crosses one
+    /// (`SpanTitle`). Tiles: the month. Stored and set only when it changes, so the window (which shows it)
+    /// isn't re-evaluated on every pan step.
+    private(set) var title = ""
 
     /// The year the overview band shows: the year of the span's middle day.
     var overviewYear: Int {
@@ -553,6 +545,8 @@ final class TimelineModel {
     }
 
     private func spanChanged() {
+        let newTitle = SpanTitle.make(span: span, isTiles: isTiles, indexer: indexer)
+        if newTitle != title { title = newTitle }
         if isTiles {
             let grid = monthGrid
             let first = grid.weeks.first?.first ?? grid.monthDays.lowerBound
