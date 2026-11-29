@@ -22,7 +22,8 @@ public struct TimeSpan: Codable, Equatable, Sendable {
         return first...last
     }
 
-    public func zoomed(by factor: Double, anchor: Double) -> TimeSpan {
+    public func zoomed(by factor: Double, anchor rawAnchor: Double) -> TimeSpan {
+        let anchor = min(max(rawAnchor, 0), 1)
         let newCount = min(max(dayCount * factor, Self.minDays), Self.maxDays)
         let anchorDate = start + anchor * dayCount
         return TimeSpan(start: anchorDate - anchor * newCount, dayCount: newCount)

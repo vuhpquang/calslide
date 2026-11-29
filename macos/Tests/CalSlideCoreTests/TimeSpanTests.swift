@@ -26,6 +26,12 @@ final class TimeSpanTests: XCTestCase {
         XCTAssertEqual(z1.end, s.end, accuracy: 1e-9)
     }
 
+    func testZoomClampsAnchorToView() {
+        let s = TimeSpan(start: 100, dayCount: 30)
+        XCTAssertEqual(s.zoomed(by: 0.5, anchor: -0.5), s.zoomed(by: 0.5, anchor: 0))
+        XCTAssertEqual(s.zoomed(by: 0.5, anchor: 1.7), s.zoomed(by: 0.5, anchor: 1))
+    }
+
     func testPagedMovesByWholeSpan() {
         let s = TimeSpan(start: 100, dayCount: 30)
         XCTAssertEqual(s.paged(1).start, 130)
