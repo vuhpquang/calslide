@@ -58,6 +58,7 @@ extension TimelineCanvas {
     }
 
     override func mouseDown(with event: NSEvent) {
+        lastMouseDown = event.timestamp
         window?.makeFirstResponder(self)
     }
 
@@ -65,6 +66,12 @@ extension TimelineCanvas {
         let p = convert(event.locationInWindow, from: nil)
         guard bounds.contains(p) else { return }
         pointer = p
+        // The transient details popover closes on this click's mouse-down; the click did only that,
+        // unless it landed on another event (then it opens that one).
+        if let dismissal = details.lastMouseDismissal, dismissal.window === window, dismissal.time >= lastMouseDown {
+            details.lastMouseDismissal = nil
+            guard model.hitRegions.contains(where: { $0.rect.contains(p) }) else { return }
+        }
         _ = model.click(x: Double(p.x), y: Double(p.y))
         startAnimatingIfNeeded()
     }
@@ -77,8 +84,8 @@ extension TimelineCanvas {
         }
     }
 
-    /// After a pan or zoom the pointer sits over a different day: follow it.
-    private func refreshHover() {
+    /// After a pan, a zoom or closing the details the pointer may sit over a different day: follow it.
+    func refreshHover() {
         if let pointer { model.hover(x: Double(pointer.x), width: Double(bounds.width)) }
         startAnimatingIfNeeded()
     }
@@ -92,17 +99,14 @@ extension TimelineCanvas {
         var dy = -Double(event.scrollingDeltaY)
         let precise = event.hasPreciseScrollingDeltas
         if precise {
-            if event.phase.contains(.began) || (scrollAxis == nil && event.momentumPhase.isEmpty) {
-                if dx != 0 || dy != 0 { scrollAxis = abs(dx) > abs(dy) ? .pan : .zoom }
-            }
+            // A gesture locks onto its first axis and keeps it through its momentum; the next gesture's
+            // `.began` (or `.mayBegin`) starts over.
+            if event.phase.contains(.began) || event.phase.contains(.mayBegin) { scrollAxis = nil }
+            if scrollAxis == nil, dx != 0 || dy != 0 { scrollAxis = abs(dx) > abs(dy) ? .pan : .zoom }
             switch scrollAxis {
             case .pan: dy = 0
             case .zoom: dx = 0
             case nil: break
-            }
-            if event.momentumPhase.contains(.ended) || (event.phase.contains(.ended) && event.momentumPhase.isEmpty)
-                || event.phase.contains(.cancelled) {
-                scrollAxis = nil
             }
         }
         guard dx != 0 || dy != 0 else { return }

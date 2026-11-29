@@ -17,7 +17,8 @@ final class TimelineData {
     private var contents: [Int: DayContent] = [:]
     private var slotContents: [Int: DayContent] = [:]
     private var headers: [Int: DayHeader] = [:]
-    private var colors: [String: CGColor] = [:]
+    private var paints: [String: EventPaint] = [:]
+    private var hourLabels: [Int: String] = [:]
     private var allDayKey: ClosedRange<Int>?
     private var allDayCache: (bars: [AllDayItem], rows: Int) = ([], 0)
     private let timeFormatter: DateFormatter
@@ -66,13 +67,24 @@ final class TimelineData {
         return TimelineFrame(size: size, columns: columns, today: today, nowFraction: nowFraction,
                              cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
                              headers: headerMap, days: days, allDay: allDay.bars, allDayRows: allDay.rows,
-                             timeWidth: timeWidth)
+                             timeWidth: timeWidth, hourLabels: slots ? hourLabelStrings() : [:])
     }
 
-    /// The calendar colour of a calendar id (grey when unknown).
-    func color(_ calendarID: String) -> CGColor {
+    /// A calendar's paint (grey when the calendar is unknown).
+    func paint(_ calendarID: String) -> EventPaint {
         refreshIfNeeded()
-        return colors[calendarID] ?? NSColor.systemGray.cgColor
+        if let hit = paints[calendarID] { return hit }
+        let grey = EventPaint(NSColor.systemGray.cgColor)
+        paints[calendarID] = grey
+        return grey
+    }
+
+    /// "06:00" / "6:00 AM": hour labels in the same locale format as event times.
+    private func hourLabelStrings() -> [Int: String] {
+        if hourLabels.isEmpty {
+            for h in 0...23 { hourLabels[h] = timeFormatter.string(from: hourDate(h, of: 0)) }
+        }
+        return hourLabels
     }
 
     func timeString(_ date: Date) -> String { timeFormatter.string(from: date) }
@@ -89,9 +101,9 @@ final class TimelineData {
         contents.removeAll(keepingCapacity: true)
         slotContents.removeAll(keepingCapacity: true)
         allDayKey = nil
-        colors = [:]
+        paints = [:]
         for c in calendars.calendars {
-            colors[c.id] = CGColor(srgbRed: c.color.r, green: c.color.g, blue: c.color.b, alpha: c.color.a)
+            paints[c.id] = EventPaint(CGColor(srgbRed: c.color.r, green: c.color.g, blue: c.color.b, alpha: c.color.a))
         }
     }
 
@@ -102,13 +114,14 @@ final class TimelineData {
         let items = events.timed.map { e in
             EventItem(id: e.id, title: e.title.isEmpty ? String(localized: "New Event") : e.title,
                       location: (e.location?.isEmpty ?? true) ? nil : e.location,
-                      time: timeFormatter.string(from: e.start), color: color(e.calendarID))
+                      time: timeFormatter.string(from: e.start), paint: paint(e.calendarID))
         }
         var frames: [String: TimedFrame] = [:]
         if slots {
             for f in EventLayout.timedFrames(events, hours: hours, indexer: indexer) { frames[f.eventID] = f }
         }
-        let built = DayContent(timed: items, overlaps: EventLayout.overlapping(events.timed), frames: frames)
+        let built = DayContent(timed: items, overlaps: EventLayout.overlapping(events.timed), frames: frames,
+                               busyHours: calendars.busyHours(day))
         if slots { slotContents[day] = built } else { contents[day] = built }
         return built
     }
@@ -144,7 +157,7 @@ final class TimelineData {
         let bars = EventLayout.allDayRows(events, visible: visible, indexer: indexer)
         let items = bars.compactMap { b -> AllDayItem? in
             guard let e = byID[b.eventID] else { return nil }
-            return AllDayItem(id: e.id, title: e.title, color: color(e.calendarID), firstDay: b.firstDay,
+            return AllDayItem(id: e.id, title: e.title, paint: paint(e.calendarID), firstDay: b.firstDay,
                               lastDay: b.lastDay, row: b.row)
         }
         let rows = (bars.map(\.row).max() ?? -1) + 1

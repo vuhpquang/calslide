@@ -23,8 +23,9 @@ enum FixtureEnvironment {
 enum Snapshot {
     static var isRequested: Bool { ProcessInfo.processInfo.environment["CALSLIDE_SNAPSHOT"] != nil }
 
-    /// The window's content area: 1180 × 720 minus the unified title bar + toolbar (52 pt).
-    static let contentSize = CGSize(width: Theme.Size.windowDefault.width, height: Theme.Size.windowDefault.height - 52)
+    /// The window's content area: 1180 × 720 minus the unified title bar + toolbar.
+    static let contentSize = CGSize(width: Theme.Size.windowDefault.width,
+                                    height: Theme.Size.windowDefault.height - Theme.Size.toolbar)
 
     private static let appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
 

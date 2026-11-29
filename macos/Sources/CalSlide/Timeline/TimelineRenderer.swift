@@ -7,13 +7,34 @@ import CoreText
 
 // MARK: Frame (what to draw)
 
+/// A calendar's colours for the canvas, made once per calendar (not per event per frame).
+struct EventPaint: @unchecked Sendable {
+    /// The calendar colour: stripes and stacked ticks.
+    let solid: CGColor
+    private let fills: (light: CGColor, dark: CGColor)
+    private let ticks: (light: CGColor, dark: CGColor)
+
+    init(_ color: CGColor) {
+        solid = color
+        fills = (color.copy(alpha: Theme.eventFillAlpha(dark: false)) ?? color,
+                 color.copy(alpha: Theme.eventFillAlpha(dark: true)) ?? color)
+        ticks = (color.copy(alpha: Theme.eventTickAlpha(dark: false)) ?? color,
+                 color.copy(alpha: Theme.eventTickAlpha(dark: true)) ?? color)
+    }
+
+    /// The tinted fill of an event row/block (`Theme.eventFill`).
+    func fill(dark: Bool) -> CGColor { dark ? fills.dark : fills.light }
+    /// A narrow time-slot event.
+    func tick(dark: Bool) -> CGColor { dark ? ticks.dark : ticks.light }
+}
+
 struct EventItem: Sendable {
     let id: String
     let title: String
     let location: String?
     /// Start time as shown ("09:30").
     let time: String
-    let color: CGColor
+    let paint: EventPaint
 }
 
 struct DayContent: Sendable {
@@ -22,6 +43,8 @@ struct DayContent: Sendable {
     let overlaps: Set<String>
     /// Time-slot frames by event id (empty when time slots are off).
     let frames: [String: TimedFrame]
+    /// Hours covered by timed events (the density bar at year zoom).
+    let busyHours: Double
 }
 
 struct DayHeader: Sendable {
@@ -38,7 +61,7 @@ struct DayHeader: Sendable {
 struct AllDayItem: Sendable {
     let id: String
     let title: String
-    let color: CGColor
+    let paint: EventPaint
     let firstDay: Int
     let lastDay: Int
     let row: Int
@@ -61,9 +84,11 @@ struct TimelineFrame {
     var allDayRows: Int
     /// Width of the widest start time, so titles line up after it.
     var timeWidth: CGFloat
+    /// Hour guide labels in the locale's time format, by hour.
+    var hourLabels: [Int: String]
 }
 
-// MARK: Palette (resolved once per frame)
+// MARK: Palette (resolved once per appearance)
 
 struct TimelinePalette {
     let isDark: Bool
@@ -153,7 +178,7 @@ final class TextCache {
 
     /// The line for `text`, truncated with an ellipsis to `maxWidth`; nil when there's no room at all.
     func line(_ text: String, _ style: TextStyle, maxWidth: CGFloat) -> (CTLine, CGFloat)? {
-        guard maxWidth >= 8, !text.isEmpty else { return nil }
+        guard maxWidth >= Theme.Space.s, !text.isEmpty else { return nil }
         let whole = full(text, style)
         if whole.width <= maxWidth { return (whole.line, whole.width) }
         let bucket = Int(maxWidth / 2)
@@ -220,9 +245,10 @@ final class TimelineRenderer {
         let top = header + allDayHeight
         let bottom = size.height
 
-        // Weekend wash.
+        // Weekend wash (opaque, pre-composited); none at year zoom, where it would only stripe.
         ctx.setFillColor(p.weekend)
-        for c in frame.columns where c.width >= 6 && frame.headers[c.day]?.isWeekend == true {
+        for c in frame.columns where DetailLevel.forColumnWidth(c.width) > .density
+            && frame.headers[c.day]?.isWeekend == true {
             ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
         }
 
@@ -244,10 +270,11 @@ final class TimelineRenderer {
 
         // Hour guides (time slots).
         let hourSpan = Double(frame.hours.upperBound - frame.hours.lowerBound)
-        let guideStep = hourSpan <= 12 ? 3 : 6
+        let guideStep = Int(hourSpan) <= Theme.Slots.shortRange ? Theme.Slots.guideHoursShort : Theme.Slots.guideHours
         func hourY(_ fraction: Double) -> CGFloat {
             top + Theme.Size.contentInset + (bottom - top - 2 * Theme.Size.contentInset) * CGFloat(fraction)
         }
+        func guideY(_ hour: Int) -> CGFloat { hourY(Double(hour - frame.hours.lowerBound) / hourSpan) }
         var guideHours: [Int] = []
         if frame.timeSlots {
             for h in frame.hours where h > frame.hours.lowerBound && h < frame.hours.upperBound && h % guideStep == 0 {
@@ -255,9 +282,9 @@ final class TimelineRenderer {
             }
             ctx.setStrokeColor(p.separator)
             ctx.setLineWidth(Theme.Size.gridLine)
-            ctx.setLineDash(phase: 0, lengths: [2, 4])
+            ctx.setLineDash(phase: 0, lengths: Theme.Slots.guideDash)
             for h in guideHours {
-                let y = (hourY(Double(h - frame.hours.lowerBound) / hourSpan)).rounded() + 0.5
+                let y = pixelLine(guideY(h))
                 ctx.move(to: CGPoint(x: 0, y: y))
                 ctx.addLine(to: CGPoint(x: size.width, y: y))
             }
@@ -265,12 +292,12 @@ final class TimelineRenderer {
             ctx.setLineDash(phase: 0, lengths: [])
         }
 
-        // Column lines.
+        // Column lines: every day down to tick width; only month starts at year zoom, or it turns to hatching.
         ctx.setStrokeColor(p.separator)
         ctx.setLineWidth(Theme.Size.gridLine)
-        // Every day at tick width and up; only month starts at year (density) width, or it turns to hatching.
-        for c in frame.columns where c.width >= 6 || frame.headers[c.day]?.dayOfMonth == 1 {
-            let x = c.x.rounded() + 0.5
+        for c in frame.columns where DetailLevel.forColumnWidth(c.width) > .density
+            || frame.headers[c.day]?.dayOfMonth == 1 {
+            let x = pixelLine(c.x)
             ctx.move(to: CGPoint(x: x, y: 0))
             ctx.addLine(to: CGPoint(x: x, y: size.height))
         }
@@ -283,26 +310,28 @@ final class TimelineRenderer {
         var hits: [HitRegion] = []
         drawAllDay(frame, p, ctx, top: header, hits: &hits)
 
+        let contentTop = top + Theme.Size.contentInset
         for c in frame.columns {
             guard let content = frame.days[c.day], !content.timed.isEmpty else { continue }
             let level = DetailLevel.forColumnWidth(c.width)
-            if frame.timeSlots {
+            if level == .density {
+                drawDensity(content, column: c, frame, p, ctx, top: contentTop, hourY: hourY)
+            } else if frame.timeSlots {
                 drawSlots(content, column: c, level: level, frame, p, ctx, hourY: hourY, hits: &hits)
             } else {
                 drawStacked(content, column: c, level: level, isCard: c.day == frame.cardDay, frame, p, ctx,
-                            top: top + Theme.Size.contentInset, bottom: bottom - Theme.Size.contentInset,
-                            hits: &hits)
+                            top: contentTop, bottom: bottom - Theme.Size.contentInset, hits: &hits)
             }
         }
 
         if frame.timeSlots {
-            drawHourLabels(guideHours, frame, p, ctx, hourY: hourY)
+            drawHourLabels(guideHours, frame, p, ctx, guideY: guideY)
             if let f = frame.nowFraction, let c = frame.columns.first(where: { $0.day == frame.today }) {
                 let y = hourY(f)
                 ctx.setFillColor(p.now)
                 ctx.fill(CGRect(x: c.x, y: y - Theme.Size.nowLine / 2, width: c.width, height: Theme.Size.nowLine))
                 let r = Theme.Size.nowDot
-                ctx.fillEllipse(in: CGRect(x: c.x + 1 - r, y: y - r, width: 2 * r, height: 2 * r))
+                ctx.fillEllipse(in: CGRect(x: c.x + Theme.Size.gridLine - r, y: y - r, width: 2 * r, height: 2 * r))
             }
         }
         return hits
@@ -311,6 +340,7 @@ final class TimelineRenderer {
     // MARK: Header
 
     private func drawHeader(_ frame: TimelineFrame, _ p: TimelinePalette, _ ctx: CGContext) {
+        typealias H = Theme.Header
         var lastSparse = -CGFloat.infinity
         let height = Theme.Size.header
         for c in frame.columns {
@@ -323,90 +353,97 @@ final class TimelineRenderer {
                 if h.dayOfMonth == 1 {
                     ctx.setFillColor(p.secondary)
                     ctx.fill(CGRect(x: x, y: Theme.Space.xs, width: Theme.Size.gridLine, height: height - 2 * Theme.Space.xs))
-                    put(h.monthShort, .weekdayStrong, x: x + Theme.Space.xs, baseline: Theme.Header.sparseBaseline, maxWidth: 60, p.secondary, ctx)
+                    put(h.monthShort, .weekdayStrong, x: x + Theme.Space.xs, baseline: H.sparseBaseline,
+                        maxWidth: H.monthLabelMaxWidth, p.secondary, ctx)
                 }
                 if isToday {
                     ctx.setFillColor(p.accent)
-                    ctx.fill(CGRect(x: x, y: Theme.Header.todayBarTop, width: max(w, 2), height: Theme.Size.todayBar))
+                    ctx.fill(CGRect(x: x, y: H.todayBarTop, width: max(w, Theme.Space.xxs), height: H.todayBar))
                 }
                 continue
             }
-            if w < Theme.Size.headerFullMin && w >= Theme.Size.headerCompactMin {
-                put(h.weekdayLetter, .weekday, x: x + 3, baseline: Theme.Header.weekdayBaseline, maxWidth: w - 3, p.tertiary, ctx)
+            if w < H.fullMin && w >= H.compactMin {
+                put(h.weekdayLetter, .weekday, x: x + H.tightInset, baseline: H.weekdayBaseline,
+                    maxWidth: w - H.tightInset, p.tertiary, ctx)
                 if isToday {
-                    let badge = CGRect(x: x + Theme.Space.xxs, y: Theme.Header.compactBadgeTop, width: w - 2 * Theme.Space.xxs,
-                                       height: Theme.Header.compactBadgeHeight)
+                    let badge = CGRect(x: x + H.tightInset, y: H.compactBadgeTop, width: w - 2 * H.tightInset,
+                                       height: H.compactBadgeHeight)
                     ctx.addPath(CGPath(roundedRect: badge, cornerWidth: Theme.Radius.compactBadge,
                                        cornerHeight: Theme.Radius.compactBadge, transform: nil))
                     ctx.setFillColor(p.accent)
                     ctx.fillPath()
                 }
                 let dw = text.width(h.date, .eventTitle)
-                put(h.date, .eventTitle, x: x + max((w - dw) / 2, 1), baseline: Theme.Header.compactDateBaseline, maxWidth: w - 2,
-                    isToday ? p.onAccent : p.label, ctx)
+                put(h.date, .eventTitle, x: x + max((w - dw) / 2, Theme.Size.gridLine), baseline: H.compactDateBaseline,
+                    maxWidth: w - H.tightInset, isToday ? p.onAccent : p.label, ctx)
                 if h.dayOfMonth == 1 {
-                    put(h.monthShort, .smallStrong, x: x + 3, baseline: Theme.Header.compactMonthBaseline, maxWidth: 40, p.secondary, ctx)
+                    put(h.monthShort, .smallStrong, x: x + H.tightInset, baseline: H.compactMonthBaseline,
+                        maxWidth: H.weekLabelMaxWidth, p.secondary, ctx)
                 }
                 continue
             }
-            if w < Theme.Size.headerFullMin {
-                if (h.dayOfMonth == 1 || h.isFirstWeekday) && x - lastSparse > Theme.Size.sparseLabelGap {
+            if w < H.fullMin {
+                if (h.dayOfMonth == 1 || h.isFirstWeekday) && x - lastSparse > H.sparseGap {
                     lastSparse = x
                     let label = h.dayOfMonth == 1 ? "\(h.monthShort) \(h.date)" : h.date
-                    put(label, h.dayOfMonth == 1 ? .weekdayStrong : .weekday, x: x + Theme.Space.xxs, baseline: Theme.Header.sparseBaseline,
-                        maxWidth: 80, p.secondary, ctx)
+                    put(label, h.dayOfMonth == 1 ? .weekdayStrong : .weekday, x: x + H.tightInset,
+                        baseline: H.sparseBaseline, maxWidth: H.sparseLabelMaxWidth, p.secondary, ctx)
                     if frame.weekNumbers && h.isFirstWeekday {
-                        put("W\(h.weekOfYear)", .small, x: x + Theme.Space.xxs, baseline: Theme.Header.sparseWeekBaseline, maxWidth: 40, p.tertiary, ctx)
+                        put("W\(h.weekOfYear)", .small, x: x + H.tightInset, baseline: H.sparseWeekBaseline,
+                            maxWidth: H.weekLabelMaxWidth, p.tertiary, ctx)
                     }
                 }
                 if isToday {
                     ctx.setFillColor(p.accent)
-                    ctx.fill(CGRect(x: x + 1, y: Theme.Header.todayBarTop, width: max(w - 2, 1), height: Theme.Size.todayBar))
+                    ctx.fill(CGRect(x: x + Theme.Size.gridLine, y: H.todayBarTop,
+                                    width: max(w - 2 * Theme.Size.gridLine, Theme.Size.gridLine), height: H.todayBar))
                 }
                 continue
             }
 
             // Weekday (or the month's name on the 1st), then the date.
-            let wide = w >= 120
             let weekday: String
             var weekdayStyle = TextStyle.weekday
             var weekdayColor = p.tertiary
-            if wide {
-                weekday = w > 170 || h.dayOfMonth == 1 ? "\(h.weekdayShort), \(h.monthShort)" : h.weekdayShort
+            if level == .full {
+                weekday = w >= H.weekdayMonthMin || h.dayOfMonth == 1 ? "\(h.weekdayShort), \(h.monthShort)" : h.weekdayShort
             } else if h.dayOfMonth == 1 {
                 weekday = h.monthShort
                 weekdayStyle = .weekdayStrong
                 weekdayColor = p.secondary
             } else {
-                weekday = w >= 44 ? h.weekdayShort : h.weekdayLetter
+                weekday = w >= H.shortWeekdayMin ? h.weekdayShort : h.weekdayLetter
             }
+            let textMax = w - H.textInset - Theme.Space.xxs
             // Week number on the week's first column: beside the weekday when it fits, else in its place.
             let weekLabel = frame.weekNumbers && h.isFirstWeekday ? "W\(h.weekOfYear)" : nil
             let weekWidth = weekLabel.map { text.width($0, .small) } ?? 0
-            let weekdayFits = 6 + text.width(weekday, weekdayStyle) + Theme.Space.xs + weekWidth + Theme.Space.xs <= w
+            let weekdayFits = H.textInset + text.width(weekday, weekdayStyle) + 2 * Theme.Space.xs + weekWidth <= w
             if let weekLabel, !weekdayFits, h.dayOfMonth != 1 {
-                put(weekLabel, .small, x: x + 6, baseline: Theme.Header.weekdayBaseline, maxWidth: w - 8, p.tertiary, ctx)
+                put(weekLabel, .small, x: x + H.textInset, baseline: H.weekdayBaseline, maxWidth: textMax, p.tertiary, ctx)
             } else {
-                put(weekday, weekdayStyle, x: x + 6, baseline: Theme.Header.weekdayBaseline, maxWidth: w - 8, weekdayColor, ctx)
+                put(weekday, weekdayStyle, x: x + H.textInset, baseline: H.weekdayBaseline, maxWidth: textMax,
+                    weekdayColor, ctx)
                 if let weekLabel, weekdayFits {
-                    put(weekLabel, .small, x: x + w - weekWidth - Theme.Space.xs, baseline: Theme.Header.weekdayBaseline,
-                        maxWidth: weekWidth + 1, p.tertiary, ctx)
+                    put(weekLabel, .small, x: x + w - weekWidth - Theme.Space.xs, baseline: H.weekdayBaseline,
+                        maxWidth: weekWidth + Theme.Size.gridLine, p.tertiary, ctx)
                 }
             }
 
             let dateWidth = text.width(h.date, .date)
-            var dateX = x + Theme.Space.s
+            var dateX = x + H.textInset
             if isToday {
-                let badge = CGRect(x: x + Theme.Space.xs, y: Theme.Header.badgeTop,
-                                   width: min(max(dateWidth + Theme.Space.s, Theme.Size.todayBadge.width), w - Theme.Space.s),
-                                   height: Theme.Size.todayBadge.height)
+                let badge = CGRect(x: x + Theme.Space.xs, y: H.badgeTop,
+                                   width: min(max(dateWidth + Theme.Space.s, H.badge.width), w - Theme.Space.s),
+                                   height: H.badge.height)
                 ctx.addPath(CGPath(roundedRect: badge, cornerWidth: Theme.Radius.todayBadge,
                                    cornerHeight: Theme.Radius.todayBadge, transform: nil))
                 ctx.setFillColor(p.accent)
                 ctx.fillPath()
                 dateX = badge.midX - dateWidth / 2
             }
-            put(h.date, .date, x: dateX, baseline: Theme.Header.dateBaseline, maxWidth: w - Theme.Space.s, isToday ? p.onAccent : p.label, ctx)
+            put(h.date, .date, x: dateX, baseline: H.dateBaseline, maxWidth: w - Theme.Space.s,
+                isToday ? p.onAccent : p.label, ctx)
         }
     }
 
@@ -417,21 +454,20 @@ final class TimelineRenderer {
         guard !frame.allDay.isEmpty else { return }
         var columnOf: [Int: Column] = [:]
         for c in frame.columns { columnOf[c.day] = c }
-        let fillAlpha = Theme.eventFillAlpha(dark: p.isDark)
         for bar in frame.allDay where bar.row < Theme.Size.allDayMaxRows {
             guard let a = columnOf[bar.firstDay], let b = columnOf[bar.lastDay] else { continue }
             let x = a.x + Theme.Space.xxs
             let w = b.x + b.width - a.x - 2 * Theme.Space.xxs
-            guard w >= 3 else { continue }
-            let rect = CGRect(x: x, y: top + 3 + CGFloat(bar.row) * Theme.Size.allDayRow, width: w,
+            guard w >= Theme.Slots.minTick else { continue }
+            let rect = CGRect(x: x, y: top + Theme.Row.allDayTop + CGFloat(bar.row) * Theme.Size.allDayRow, width: w,
                               height: Theme.Size.allDayBar)
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: min(Theme.Radius.allDay, w / 2),
                                cornerHeight: Theme.Radius.allDay, transform: nil))
-            ctx.setFillColor(bar.color.copy(alpha: fillAlpha) ?? bar.color)
+            ctx.setFillColor(bar.paint.fill(dark: p.isDark))
             ctx.fillPath()
-            if w > 30 {
-                put(bar.title, .captionStrong, x: x + 5, baseline: centredBaseline(rect, .captionStrong),
-                    maxWidth: w - 8, p.label, ctx)
+            if w >= Theme.Row.textMinWidth {
+                put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset, baseline: centredBaseline(rect, .captionStrong),
+                    maxWidth: w - 2 * Theme.Row.allDayTextInset, p.label, ctx)
             }
             hits.append(HitRegion(rect: rect, eventID: bar.id))
         }
@@ -442,54 +478,56 @@ final class TimelineRenderer {
     private func drawStacked(_ content: DayContent, column c: Column, level: DetailLevel, isCard: Bool,
                              _ frame: TimelineFrame, _ p: TimelinePalette, _ ctx: CGContext,
                              top: CGFloat, bottom: CGFloat, hits: inout [HitRegion]) {
+        typealias R = Theme.Row
         let rowH: CGFloat
         switch level {
         case .full: rowH = isCard ? Theme.Size.agendaRow : Theme.Size.stackedRow
         case .title: rowH = Theme.Size.stackedRowTitle
         case .tick, .density: rowH = Theme.Size.stackedTick
         }
-        let inset = level == .density ? 0 : Theme.Size.eventInset
-        let x = c.x + inset
-        let w = max(c.width - 2 * inset, 1)
-        let fillAlpha = Theme.eventFillAlpha(dark: p.isDark)
+        let x = c.x + R.columnInset
+        let w = max(c.width - 2 * R.columnInset, Theme.Size.gridLine)
+        let textX = x + Theme.Size.eventStripe + R.textInset
         var y = top
         for (i, e) in content.timed.enumerated() {
             if y + rowH > bottom {
-                if level >= .title || c.width >= 30 {
+                if c.width >= R.textMinWidth {
                     let more = String(localized: "+\(content.timed.count - i) more")
-                    put(more, .caption, x: x + 5, baseline: y + 11, maxWidth: w - 8, p.secondary, ctx)
+                    let slot = CGRect(x: x, y: y, width: w, height: Theme.Size.stackedRowTitle)
+                    put(more, .caption, x: textX, baseline: centredBaseline(slot, .caption),
+                        maxWidth: w - (textX - x) - R.endInset, p.secondary, ctx)
                 }
                 break
             }
-            if level <= .tick {
-                ctx.setFillColor(e.color)
-                ctx.fill(CGRect(x: x, y: y, width: w, height: rowH - 1))
+            if level == .tick {
+                ctx.setFillColor(e.paint.solid)
+                ctx.fill(CGRect(x: x, y: y, width: w, height: rowH - R.tickGap))
                 y += rowH
                 continue
             }
-            let rect = CGRect(x: x, y: y, width: w, height: rowH - 2)
-            fillEvent(rect, color: e.color, alpha: fillAlpha, ctx)
-            let hasDot = content.overlaps.contains(e.id) && w > 14
-            let textX = x + Theme.Size.eventStripe + 5
-            let textRight = x + w - (hasDot ? 12 : 4)
+            let rect = CGRect(x: x, y: y, width: w, height: rowH - R.gap)
+            fillEvent(rect, paint: e.paint, dark: p.isDark, ctx)
+            let hasDot = content.overlaps.contains(e.id) && w >= R.dotMinWidth
+            let textRight = x + w - (hasDot ? R.dotReserve : R.endInset)
             if level == .full {
-                let titleX = textX + frame.timeWidth + 6
+                let titleX = textX + frame.timeWidth + R.timeGap
                 if isCard, let location = e.location {
-                    let line1 = rect.minY + 13
-                    put(e.time, .time, x: textX, baseline: line1, maxWidth: frame.timeWidth + 1, p.secondary, ctx)
+                    let title = TextStyle.eventTitle.font
+                    let line1 = rect.minY + R.agendaTop + title.ascender
+                    let line2 = line1 - title.descender + TextStyle.caption.font.ascender
+                    put(e.time, .time, x: textX, baseline: line1, maxWidth: frame.timeWidth + Theme.Size.gridLine, p.secondary, ctx)
                     put(e.title, .eventTitle, x: titleX, baseline: line1, maxWidth: textRight - titleX, p.label, ctx)
-                    put(location, .caption, x: titleX, baseline: line1 + 14, maxWidth: textRight - titleX,
-                        p.secondary, ctx)
+                    put(location, .caption, x: titleX, baseline: line2, maxWidth: textRight - titleX, p.secondary, ctx)
                 } else {
                     let baseline = centredBaseline(rect, .eventTitle)
-                    put(e.time, .time, x: textX, baseline: baseline, maxWidth: frame.timeWidth + 1, p.secondary, ctx)
+                    put(e.time, .time, x: textX, baseline: baseline, maxWidth: frame.timeWidth + Theme.Size.gridLine, p.secondary, ctx)
                     put(e.title, .eventTitle, x: titleX, baseline: baseline, maxWidth: textRight - titleX, p.label, ctx)
                 }
             } else {
                 put(e.title, .eventTitle, x: textX, baseline: centredBaseline(rect, .eventTitle),
                     maxWidth: textRight - textX, p.label, ctx)
             }
-            if hasDot { overlapDot(CGPoint(x: x + w - 6, y: rect.midY), p, ctx) }
+            if hasDot { overlapDot(CGPoint(x: x + w - R.dotInset, y: rect.midY), p, ctx) }
             hits.append(HitRegion(rect: rect, eventID: e.id))
             y += rowH
         }
@@ -500,74 +538,101 @@ final class TimelineRenderer {
     private func drawSlots(_ content: DayContent, column c: Column, level: DetailLevel, _ frame: TimelineFrame,
                            _ p: TimelinePalette, _ ctx: CGContext, hourY: (Double) -> CGFloat,
                            hits: inout [HitRegion]) {
-        let pad: CGFloat = level == .density ? 0 : (level == .tick ? 1 : Theme.Size.eventInset)
-        let gap: CGFloat = level == .density ? 0 : 1.5
-        let fillAlpha = Theme.eventFillAlpha(dark: p.isDark)
-        let tickAlpha = Theme.eventTickAlpha(dark: p.isDark)
+        typealias S = Theme.Slots
+        typealias R = Theme.Row
+        let pad: CGFloat = level == .tick ? S.tickInset : R.columnInset
         for e in content.timed {
             guard let f = content.frames[e.id] else { continue }
             let y1 = hourY(f.top), y2 = hourY(f.bottom)
             let laneWidth = (c.width - 2 * pad) / CGFloat(max(f.laneCount, 1))
             let x = c.x + pad + CGFloat(f.lane) * laneWidth
-            let w = max(laneWidth - gap, 1)
-            let h = max(y2 - y1 - (level == .density ? 0 : 1), level == .full ? 14 : 2)
+            let w = max(laneWidth - S.laneGap, Theme.Size.gridLine)
+            let h = max(y2 - y1 - Theme.Size.gridLine, level == .full ? S.minBlock : S.minTick)
             let rect = CGRect(x: x, y: y1, width: w, height: h)
-            if level <= .tick {
-                ctx.setFillColor(e.color.copy(alpha: tickAlpha) ?? e.color)
-                if level == .tick && w > 4 {
+            if level == .tick {
+                ctx.setFillColor(e.paint.tick(dark: p.isDark))
+                if w > 2 * Theme.Radius.slotTick {
                     ctx.addPath(CGPath(roundedRect: rect, cornerWidth: Theme.Radius.slotTick,
                                        cornerHeight: min(Theme.Radius.slotTick, h / 2), transform: nil))
                     ctx.fillPath()
                 } else {
                     ctx.fill(rect)
                 }
-                if w >= 6 { hits.append(HitRegion(rect: rect, eventID: e.id)) }
+                if w >= Theme.Row.minHitWidth { hits.append(HitRegion(rect: rect, eventID: e.id)) }
                 continue
             }
-            fillEvent(rect, color: e.color, alpha: fillAlpha, ctx)
-            let hasDot = content.overlaps.contains(e.id) && w > 14
-            let textX = x + Theme.Size.eventStripe + 4
-            let maxW = w - Theme.Size.eventStripe - (hasDot ? 14 : 6)
-            if h >= 13 {
-                let titleBaseline = y1 + min(12, centredBaseline(rect, .eventTitle) - y1)
+            fillEvent(rect, paint: e.paint, dark: p.isDark, ctx)
+            let hasDot = content.overlaps.contains(e.id) && w >= R.dotMinWidth
+            let textX = x + Theme.Size.eventStripe + R.textInset
+            let maxW = x + w - (hasDot ? R.dotReserve : R.endInset) - textX
+            if h >= S.titleMinHeight {
+                let title = TextStyle.eventTitle.font
+                let titleBaseline = min(y1 + S.topPadding + title.ascender, centredBaseline(rect, .eventTitle))
                 put(e.title, .eventTitle, x: textX, baseline: titleBaseline, maxWidth: maxW, p.label, ctx)
-                if h >= 28 && level == .full {
+                if h >= S.detailMinHeight && level == .full {
                     let detail = e.location.map { "\(e.time) · \($0)" } ?? e.time
-                    put(detail, .caption, x: textX, baseline: titleBaseline + 13, maxWidth: maxW, p.secondary, ctx)
+                    let line2 = titleBaseline - title.descender + TextStyle.caption.font.ascender
+                    put(detail, .caption, x: textX, baseline: line2, maxWidth: maxW, p.secondary, ctx)
                 }
             }
-            if hasDot { overlapDot(CGPoint(x: x + w - 5, y: y1 + 5), p, ctx) }
+            if hasDot { overlapDot(CGPoint(x: x + w - R.dotInset, y: y1 + R.dotInset), p, ctx) }
             hits.append(HitRegion(rect: rect, eventID: e.id))
         }
     }
 
+    // MARK: Density (year zoom)
+
+    /// One bar per day. Stacked: hanging from the top, its height by busy hours. Time slots: the busy spans
+    /// at their hours, so the bar still reads as time of day. Accent-tinted, never calendar colours: at this
+    /// width they would only be confetti.
+    private func drawDensity(_ content: DayContent, column c: Column, _ frame: TimelineFrame, _ p: TimelinePalette,
+                             _ ctx: CGContext, top: CGFloat, hourY: (Double) -> CGFloat) {
+        let busy = min(content.busyHours / Theme.Overview.busyFull, 1)
+        guard busy > 0 else { return }
+        let alpha = Theme.Overview.barMinAlpha + (Theme.Overview.barMaxAlpha - Theme.Overview.barMinAlpha) * CGFloat(busy)
+        ctx.setFillColor(p.accent.copy(alpha: alpha) ?? p.accent)
+        let w = max(c.width - Theme.Overview.barGap, Theme.Overview.minBarWidth)
+        if frame.timeSlots {
+            for f in content.frames.values {
+                let y1 = hourY(f.top)
+                ctx.fill(CGRect(x: c.x, y: y1, width: w, height: max(hourY(f.bottom) - y1, Theme.Density.minHeight)))
+            }
+        } else {
+            let h = max(CGFloat(busy) * Theme.Density.fullHeight, Theme.Density.minHeight)
+            ctx.fill(CGRect(x: c.x, y: top, width: w, height: h))
+        }
+    }
+
     private func drawHourLabels(_ hours: [Int], _ frame: TimelineFrame, _ p: TimelinePalette, _ ctx: CGContext,
-                                hourY: (Double) -> CGFloat) {
-        let span = Double(frame.hours.upperBound - frame.hours.lowerBound)
+                                guideY: (Int) -> CGFloat) {
+        typealias S = Theme.Slots
+        let backdropColor = p.canvas.copy(alpha: S.labelBackdropAlpha) ?? p.canvas
         for h in hours {
-            let label = String(format: "%02d:00", h)
+            guard let label = frame.hourLabels[h] else { continue }
             let lw = text.width(label, .small)
-            let y = hourY(Double(h - frame.hours.lowerBound) / span)
-            let backdrop = CGRect(x: Theme.Space.xxs, y: y - 13, width: lw + 6, height: 12)
-            ctx.setFillColor(p.canvas.copy(alpha: Theme.hourLabelBackdropAlpha) ?? p.canvas)
-            ctx.addPath(CGPath(roundedRect: backdrop, cornerWidth: Theme.Radius.hourLabel, cornerHeight: Theme.Radius.hourLabel,
-                               transform: nil))
+            let y = guideY(h)
+            let backdrop = CGRect(x: Theme.Space.xxs, y: y - S.labelGap - S.labelHeight,
+                                  width: lw + 2 * S.labelPadding, height: S.labelHeight)
+            ctx.setFillColor(backdropColor)
+            ctx.addPath(CGPath(roundedRect: backdrop, cornerWidth: Theme.Radius.hourLabel,
+                               cornerHeight: Theme.Radius.hourLabel, transform: nil))
             ctx.fillPath()
-            put(label, .small, x: Theme.Space.xxs + 3, baseline: y - 4, maxWidth: lw + 1, p.tertiary, ctx)
+            put(label, .small, x: backdrop.minX + S.labelPadding, baseline: centredBaseline(backdrop, .small),
+                maxWidth: lw + Theme.Size.gridLine, p.tertiary, ctx)
         }
     }
 
     // MARK: Pieces
 
-    private func fillEvent(_ rect: CGRect, color: CGColor, alpha: CGFloat, _ ctx: CGContext) {
+    private func fillEvent(_ rect: CGRect, paint: EventPaint, dark: Bool, _ ctx: CGContext) {
         let r = min(Theme.Radius.event, rect.width / 2, rect.height / 2)
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
-        ctx.setFillColor(color.copy(alpha: alpha) ?? color)
+        ctx.setFillColor(paint.fill(dark: dark))
         ctx.fillPath()
         let stripe = CGRect(x: rect.minX, y: rect.minY, width: min(Theme.Size.eventStripe, rect.width), height: rect.height)
         let sr = min(stripe.width / 2, stripe.height / 2)
         ctx.addPath(CGPath(roundedRect: stripe, cornerWidth: sr, cornerHeight: sr, transform: nil))
-        ctx.setFillColor(color)
+        ctx.setFillColor(paint.solid)
         ctx.fillPath()
     }
 
@@ -576,6 +641,9 @@ final class TimelineRenderer {
         ctx.setFillColor(p.now)
         ctx.fillEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
     }
+
+    /// A 1 pt line's centre on the pixel grid.
+    private func pixelLine(_ v: CGFloat) -> CGFloat { v.rounded() + Theme.Size.gridLine / 2 }
 
     /// Baseline that centres one line of `style` vertically in `rect`.
     private func centredBaseline(_ rect: CGRect, _ style: TextStyle) -> CGFloat {

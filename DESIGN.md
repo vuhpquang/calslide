@@ -68,11 +68,21 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Spacing `Theme.Space` | xxs 2 · xs 4 · s 8 · m 12 · l 16 · xl 24 |
 |---|---|
 
-| Radius `Theme.Radius` | event 5 · allDay 4 · card 10 · todayBadge 7 |
+| Radius `Theme.Radius` | event 5 · allDay 4 · card 10 · todayBadge 7 · spanOutline 4 · compactBadge 5 · swatch 2.5 · slotTick 2 · hourLabel 3 |
 |---|---|
 
-| Size `Theme.Size` | overview 46 · header 50 · allDayRow 17 (max 3 rows) · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 |
+| Size `Theme.Size` | overview 46 · header 50 · toolbar 52 · allDayRow 17 (max 3 rows) · allDayBar 15 · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 · eventStripe 3 · overlapDot 3 · nowLine 2 · nowDot 4 · contentInset 6 · cardInset 2 × 4 · hoverCard 260 · detailPopover 320 |
 |---|---|
+
+Canvas layout groups (all in `Theme.swift`; positions are on the 2/4/8 scale where the type allows):
+
+| Group | What it holds |
+|---|---|
+| `Theme.Header` | header tiers by column width (full ≥ 24 · short weekday ≥ 44 · weekday + month ≥ 176 · compact ≥ 15 · else sparse labels 32 apart), text insets (8, tight 2), baselines and badge positions inside the 50 pt header, today bar |
+| `Theme.Row` | event rows: column inset 3, row gap 2 / tick gap 1, text inset 4 after the stripe, time→title gap 8, end inset 4 (12 with an overlap dot), dot inset 6, min widths (dot 16, text 32, hit 6), agenda top 4, all-day top 2 / text inset 6 |
+| `Theme.Slots` | time-slot blocks: lane gap 2, tick inset 1, min block 16 / tick 2, title from 14 pt tall, second line from 28, hour guides every 6 h (3 h for ranges ≤ 12 h) dashed 2/4, hour labels 12 tall with 4 padding on an 85 % canvas backdrop |
+| `Theme.Density` | year zoom: one bar per day, 96 pt at 8 busy hours, min 2 |
+| `Theme.Overview` | the band: busy scale (8 h), bar alpha 35–75 %, insets, bar gap/min width, all-day mark, month ticks/labels, now tick |
 
 Detail thresholds (`DetailLevel`, core): full ≥ 120 pt, title ≥ 56, tick ≥ 6, otherwise density.
 
@@ -100,6 +110,9 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   - date number
   - today = the number on an accent badge
 - **All-day row:** bars spanning their days in the tinted calendar colour, at most 3 rows.
+- **Density bar (year zoom):** one bar per day in the accent at 35–75 % by busy hours (as in the band),
+  hanging from the top of the event area, 96 pt at 8 h. With time slots on, the busy spans sit at their
+  hours instead. No calendar colours at this width: they would only be confetti.
 - **Stacked event row:**
   - tinted fill, radius `event`, and a 3 pt stripe in the calendar colour
   - full: time + title

@@ -32,24 +32,6 @@ enum Theme {
     static func eventFillAlpha(dark: Bool) -> CGFloat { dark ? 0.34 : 0.18 }
     /// Alpha of a narrow event drawn as a tick in time-slot mode (stacked ticks are solid).
     static func eventTickAlpha(dark: Bool) -> CGFloat { dark ? 0.75 : 0.6 }
-    /// Alpha of the backdrop behind hour labels, so they stay readable over events.
-    static let hourLabelBackdropAlpha: CGFloat = 0.85
-
-    /// Year overview band: bar opacity runs from `barMinAlpha` (any event) to `barMaxAlpha` at `busyFull` hours.
-    enum Overview {
-        static let busyFull: Double = 8
-        static let barMinAlpha: CGFloat = 0.35
-        static let barMaxAlpha: CGFloat = 0.75
-        /// Side inset of the year inside the band.
-        static let inset: CGFloat = 8
-        /// Top of the bar area (month labels sit above it).
-        static let barsTop: CGFloat = 14
-        static let barsBottomInset: CGFloat = 6
-        static let barGap: CGFloat = 0.5
-        static let minBarWidth: CGFloat = 0.6
-        static let allDayMark: CGFloat = 2
-        static let nowTick: CGFloat = 1.5
-    }
 
     // MARK: Spacing, radius, size
 
@@ -72,27 +54,17 @@ enum Theme {
         static let swatch: CGFloat = 2.5
         static let slotTick: CGFloat = 2
         static let hourLabel: CGFloat = 3
-    }
-
-    /// Positions inside the 50 pt day header (baselines and tops, from the header's top edge).
-    enum Header {
-        static let weekdayBaseline: CGFloat = 16
-        static let dateBaseline: CGFloat = 38
-        static let badgeTop: CGFloat = 20
-        static let compactDateBaseline: CGFloat = 37
-        static let compactBadgeTop: CGFloat = 25
-        static let compactBadgeHeight: CGFloat = 16
-        static let compactMonthBaseline: CGFloat = 46
-        static let sparseBaseline: CGFloat = 18
-        static let sparseWeekBaseline: CGFloat = 42
-        static let todayBarTop: CGFloat = 26
+        static let densityBar: CGFloat = 1
     }
 
     enum Size {
         static let overview: CGFloat = 46
         static let header: CGFloat = 50
+        /// Unified title bar + toolbar above the content (snapshots render the content area only).
+        static let toolbar: CGFloat = 52
         static let allDayRow: CGFloat = 17
         static let allDayMaxRows = 3
+        static let allDayBar: CGFloat = 15
         static let stackedRow: CGFloat = 20
         static let stackedRowTitle: CGFloat = 18
         static let stackedTick: CGFloat = 5
@@ -101,34 +73,133 @@ enum Theme {
         static let eventStripe: CGFloat = 3
         static let overlapDot: CGFloat = 3
         static let spanOutlineWidth: CGFloat = 1.5
-        /// Today's date badge: at least this wide, this tall.
-        static let todayBadge = CGSize(width: 24, height: 24)
-        /// Today marker under a narrow header.
-        static let todayBar: CGFloat = 4
-        static let allDayBar: CGFloat = 15
         static let nowLine: CGFloat = 2
         static let nowDot: CGFloat = 4
         static let gridLine: CGFloat = 1
         /// Padding above/below the event area.
         static let contentInset: CGFloat = 6
-        /// Inset of event rows inside their column.
-        static let eventInset: CGFloat = 3
         /// The open-day card's inset from its column (x) and from the canvas edges (y).
         static let cardInset = CGSize(width: 2, height: 4)
-        /// Column width for the full header (weekday + large date).
-        static let headerFullMin: CGFloat = 24
-        /// Column width for the compact header (letter + small date); below it, sparse labels only.
-        static let headerCompactMin: CGFloat = 15
-        /// Minimum gap between sparse header labels.
-        static let sparseLabelGap: CGFloat = 34
+        /// Height of the strip at the pointer that the hover card points at.
+        static let hoverAnchor: CGFloat = 20
         /// Width of the Click-mode hover card and the details popover.
         static let hoverCard: CGFloat = 260
         static let detailPopover: CGFloat = 320
+        static let detailNotesMaxLines = 8
         /// Events listed in a hover card before "N more".
         static let hoverCardMaxEvents = 9
         static let calendarSwatch: CGFloat = 8
         static let windowDefault = CGSize(width: 1180, height: 720)
         static let windowMinimum = CGSize(width: 720, height: 480)
+    }
+
+    /// The 50 pt day header: tiers by column width, then positions (baselines and tops from its top edge).
+    enum Header {
+        /// Full tier: weekday + title3 date. Wide (`DetailLevel.full`) adds the short weekday name,
+        /// `weekdayMonthMin` adds the month.
+        static let fullMin: CGFloat = 24
+        static let shortWeekdayMin: CGFloat = 44
+        static let weekdayMonthMin: CGFloat = 176
+        /// Compact tier: letter + caption date. Below it, sparse labels on month starts and week starts.
+        static let compactMin: CGFloat = 15
+        static let sparseGap: CGFloat = 32
+        static let sparseLabelMaxWidth: CGFloat = 80
+        static let monthLabelMaxWidth: CGFloat = 64
+        static let weekLabelMaxWidth: CGFloat = 40
+        /// Text inset from the column's leading edge (full tier); compact and sparse tiers use `tightInset`.
+        static let textInset: CGFloat = 8
+        static let tightInset: CGFloat = 2
+        static let weekdayBaseline: CGFloat = 16
+        static let dateBaseline: CGFloat = 38
+        static let badgeTop: CGFloat = 20
+        /// Today's date badge: at least this wide, this tall.
+        static let badge = CGSize(width: 24, height: 24)
+        static let compactDateBaseline: CGFloat = 37
+        static let compactBadgeTop: CGFloat = 25
+        static let compactBadgeHeight: CGFloat = 16
+        static let compactMonthBaseline: CGFloat = 46
+        static let sparseBaseline: CGFloat = 18
+        static let sparseWeekBaseline: CGFloat = 42
+        /// Today marker under a sparse or density header.
+        static let todayBarTop: CGFloat = 26
+        static let todayBar: CGFloat = 4
+    }
+
+    /// Event rows and blocks (stacked, agenda, time slots, all-day).
+    enum Row {
+        /// Inset of rows inside their column (ticks and density bars use the full width).
+        static let columnInset: CGFloat = 3
+        /// Vertical gap between stacked rows, and between stacked ticks.
+        static let gap: CGFloat = 2
+        static let tickGap: CGFloat = 1
+        /// Text starts this far after the stripe; titles start this far after the time.
+        static let textInset: CGFloat = 4
+        static let timeGap: CGFloat = 8
+        /// Room kept at the trailing end: plain, and with an overlap dot.
+        static let endInset: CGFloat = 4
+        static let dotReserve: CGFloat = 12
+        /// The overlap dot's centre from the trailing edge (and from the top of a time-slot block).
+        static let dotInset: CGFloat = 6
+        /// Narrower rows/blocks get no overlap dot, and no text ("+N more", all-day titles).
+        static let dotMinWidth: CGFloat = 16
+        static let textMinWidth: CGFloat = 32
+        /// Narrower time-slot ticks can't be clicked (too thin to aim at).
+        static let minHitWidth: CGFloat = 6
+        /// Top padding of a two-line agenda row.
+        static let agendaTop: CGFloat = 4
+        /// All-day bars: offset of the first row below the header, and the title's inset.
+        static let allDayTop: CGFloat = 2
+        static let allDayTextInset: CGFloat = 6
+    }
+
+    /// Time-slot mode: blocks by hour, guides and labels.
+    enum Slots {
+        static let laneGap: CGFloat = 2
+        static let tickInset: CGFloat = 1
+        static let minBlock: CGFloat = 16
+        static let minTick: CGFloat = 2
+        /// Blocks this tall get a title, this tall a second line (time · location).
+        static let titleMinHeight: CGFloat = 14
+        static let detailMinHeight: CGFloat = 28
+        static let topPadding: CGFloat = 2
+        /// Hour guides every `guideHours`, or `guideHoursShort` when the range is `shortRange` hours or less.
+        static let guideHours = 6
+        static let guideHoursShort = 3
+        static let shortRange = 12
+        static let guideDash: [CGFloat] = [2, 4]
+        /// Hour label backdrop: height, horizontal padding, gap above its guide.
+        static let labelHeight: CGFloat = 12
+        static let labelPadding: CGFloat = 4
+        static let labelGap: CGFloat = 2
+        static let labelBackdropAlpha: CGFloat = 0.85
+    }
+
+    /// Year zoom (`DetailLevel.density`): one bar per day, its height by busy hours.
+    enum Density {
+        /// Height of a day with `Overview.busyFull` busy hours or more.
+        static let fullHeight: CGFloat = 96
+        static let minHeight: CGFloat = 2
+    }
+
+    /// Year overview band: bar opacity runs from `barMinAlpha` (any event) to `barMaxAlpha` at `busyFull` hours.
+    enum Overview {
+        static let busyFull: Double = 8
+        static let barMinAlpha: CGFloat = 0.35
+        static let barMaxAlpha: CGFloat = 0.75
+        /// Side inset of the year inside the band.
+        static let inset: CGFloat = 8
+        /// Top of the bar area (month labels sit above it).
+        static let barsTop: CGFloat = 14
+        static let barsBottomInset: CGFloat = 6
+        static let barGap: CGFloat = 0.5
+        static let minBarWidth: CGFloat = 0.6
+        static let allDayMark: CGFloat = 2
+        static let allDayMarkBottom: CGFloat = 2
+        static let monthTickInset: CGFloat = 2
+        static let labelInset: CGFloat = 4
+        /// Month labels may use about this many days of width.
+        static let monthLabelDays: CGFloat = 28
+        static let nowTick: CGFloat = 1.5
     }
 
     enum Motion {

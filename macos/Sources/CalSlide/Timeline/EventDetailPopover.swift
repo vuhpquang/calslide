@@ -92,7 +92,7 @@ struct EventDetailView: View {
                 if let notes = detail.notes {
                     row("Notes") {
                         Text(notes)
-                            .lineLimit(8)
+                            .lineLimit(Theme.Size.detailNotesMaxLines)
                             .textSelection(.enabled)
                     }
                 }
@@ -132,11 +132,15 @@ final class EventDetailPopover: NSObject, NSPopoverDelegate {
     private(set) var eventID: String?
     /// Called with the event id when the popover closes (close button, Esc, click outside).
     var onClose: ((String) -> Void)?
+    /// When a mouse-down outside the popover closed it: that click's time and window, so the view under it
+    /// can ignore the rest of the click.
+    var lastMouseDismissal: (time: TimeInterval, window: NSWindow?)?
 
     func show(_ detail: EventDetail, id: String, relativeTo rect: CGRect, of view: NSView) {
         close()
         let popover = NSPopover()
         popover.behavior = .transient
+        popover.animates = false  // only the slide animates
         popover.delegate = self
         let externalID = detail.externalID
         popover.contentViewController = NSHostingController(rootView: EventDetailView(
@@ -156,6 +160,12 @@ final class EventDetailPopover: NSObject, NSPopoverDelegate {
         self.popover = nil
         popover.close()
         finish()
+    }
+
+    func popoverWillClose(_ notification: Notification) {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
+              event.window !== popover?.contentViewController?.view.window else { return }
+        lastMouseDismissal = (event.timestamp, event.window)
     }
 
     func popoverDidClose(_ notification: Notification) {

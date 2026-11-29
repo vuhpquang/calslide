@@ -20,6 +20,11 @@ final class TimelineCanvas: NSView {
     /// Trackpad scroll gestures stay on the axis they started on (pan or zoom).
     var scrollAxis: ScrollAxis?
 
+    /// The time of the last mouse-down on the canvas (pairs a mouse-up with the click that dismissed details).
+    var lastMouseDown: TimeInterval = 0
+    /// Set by Observation; the next display pass syncs popovers and re-arms tracking.
+    private var stateDirty = false
+    private var cachedPalette: (name: NSAppearance.Name, palette: TimelinePalette)?
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
     private var minuteTimer: Timer?
@@ -58,7 +63,7 @@ final class TimelineCanvas: NSView {
         window?.makeFirstResponder(self)
         // The now line and "today" move with the clock.
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.needsDisplay = true }
+            MainActor.assumeIsolated { self?.needsDisplay = true }
         }
         RunLoop.main.add(timer, forMode: .common)
         minuteTimer = timer
@@ -66,7 +71,17 @@ final class TimelineCanvas: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        cachedPalette = nil
         needsDisplay = true
+    }
+
+    /// The palette for the current appearance, resolved once per appearance (not per frame).
+    var palette: TimelinePalette {
+        let name = effectiveAppearance.name
+        if let cached = cachedPalette, cached.name == name { return cached.palette }
+        let resolved = TimelinePalette.resolve(for: effectiveAppearance)
+        cachedPalette = (name, resolved)
+        return resolved
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -76,26 +91,33 @@ final class TimelineCanvas: NSView {
 
     // MARK: Drawing
 
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        applyStateChange()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        if stateDirty {  // viewWillDraw didn't run for this pass: sync right after it instead
+            DispatchQueue.main.async { [weak self] in self?.applyStateChange() }
+        }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         render(in: ctx)
     }
 
     /// One frame: build the snapshot, draw it, keep the hit regions for clicks.
     func render(in ctx: CGContext) {
-        let palette = TimelinePalette.resolve(for: effectiveAppearance)
         let frame = data.frame(size: bounds.size, text: renderer.text)
         model.hitRegions = renderer.draw(frame, palette: palette, in: ctx)
     }
 
     // MARK: State → view
 
-    /// Re-arms after every change: whatever the frame reads, a change marks the view dirty.
+    /// Whatever the frame reads, a change marks the view dirty. No allocation per change: the flag is
+    /// handled (popovers synced, tracking re-armed) in the next display pass. The slide's own frames come
+    /// from the display link, so focus and progress aren't tracked here.
     private func observe() {
         withObservationTracking {
             _ = model.span
-            _ = model.focus
-            _ = model.progress
             _ = model.openDay
             _ = model.hoverCardDay
             _ = calendars.revision
@@ -107,16 +129,17 @@ final class TimelineCanvas: NSView {
             _ = prefs.hourEnd
             _ = prefs.hiddenCalendars
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.stateChanged()
-                self.observe()
+            MainActor.assumeIsolated {
+                self?.stateDirty = true
+                self?.needsDisplay = true
             }
         }
     }
 
-    func stateChanged() {
-        needsDisplay = true
+    private func applyStateChange() {
+        guard stateDirty else { return }
+        stateDirty = false
+        observe()
         syncPopovers()
         startAnimatingIfNeeded()
     }
@@ -127,12 +150,14 @@ final class TimelineCanvas: NSView {
         if selected != details.eventID {
             if let selected, let event = calendars.event(selected), window != nil {
                 let rect = model.hitRegions.last(where: { $0.eventID == selected })?.rect
-                    ?? CGRect(origin: pointer ?? CGPoint(x: bounds.midX, y: bounds.midY), size: CGSize(width: 1, height: 1))
+                    ?? CGRect(origin: pointer ?? CGPoint(x: bounds.midX, y: bounds.midY),
+                              size: CGSize(width: Theme.Size.gridLine, height: Theme.Size.gridLine))
                 details.show(EventDetail(event: event, calendars: calendars.calendars, indexer: model.indexer,
                                          timeString: data.timeString),
                              id: selected, relativeTo: rect, of: self)
             } else {
                 details.close()
+                refreshHover()  // the slide held still while the details were open
             }
         }
         // Hover card (Click mode), after the hover delay.
@@ -140,7 +165,8 @@ final class TimelineCanvas: NSView {
             if hoverCard.day != day {
                 let column = model.columns(width: Double(bounds.width)).first { $0.day == day }
                 let y = pointer?.y ?? bounds.midY
-                let rect = CGRect(x: column?.x ?? 0, y: y - 10, width: column?.width ?? 1, height: 20)
+                let rect = CGRect(x: column?.x ?? 0, y: y - Theme.Size.hoverAnchor / 2,
+                                  width: column?.width ?? Theme.Size.gridLine, height: Theme.Size.hoverAnchor)
                 hoverCard.show(day: day, after: Theme.Motion.hoverDelay, relativeTo: rect, of: self) { [weak self] in
                     self?.hoverContent(day)
                 }
@@ -157,7 +183,10 @@ final class TimelineCanvas: NSView {
 
     // MARK: Animation
 
+    /// After input: redraw (Reduce Motion jumps straight to the end state) and run the display link while
+    /// the slide moves.
     func startAnimatingIfNeeded() {
+        needsDisplay = true
         guard model.isAnimating, link == nil, window != nil else { return }
         let l = displayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)

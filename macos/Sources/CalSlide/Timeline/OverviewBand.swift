@@ -18,6 +18,8 @@ final class OverviewBand: NSView {
     private var allDay: [CGColor?] = []
     /// The year a drag started in, so the band doesn't switch years under the pointer.
     private var dragYear: Int?
+    private var cachedPalette: (name: NSAppearance.Name, palette: TimelinePalette)?
+    private var observing = false
 
     init(model: TimelineModel, store: CalendarStore) {
         self.model = model
@@ -27,7 +29,6 @@ final class OverviewBand: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         setAccessibilityRole(.slider)
         setAccessibilityLabel(String(localized: "Year overview"))
-        observe()
     }
 
     @available(*, unavailable)
@@ -37,17 +38,29 @@ final class OverviewBand: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        cachedPalette = nil
         needsDisplay = true
     }
 
+    private var palette: TimelinePalette {
+        let name = effectiveAppearance.name
+        if let cached = cachedPalette, cached.name == name { return cached.palette }
+        let resolved = TimelinePalette.resolve(for: effectiveAppearance)
+        cachedPalette = (name, resolved)
+        return resolved
+    }
+
+    /// A change marks the band dirty; tracking re-arms when it draws (no allocation per change).
     private func observe() {
+        guard !observing else { return }
+        observing = true
         withObservationTracking {
             _ = model.span
             _ = calendars.revision
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
+                self?.observing = false
                 self?.needsDisplay = true
-                self?.observe()
             }
         }
     }
@@ -72,7 +85,8 @@ final class OverviewBand: NSView {
     }
 
     func render(in ctx: CGContext) {
-        let p = TimelinePalette.resolve(for: effectiveAppearance)
+        observe()
+        let p = palette
         let w = bounds.width, h = bounds.height
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -86,13 +100,13 @@ final class OverviewBand: NSView {
         let k = (w - 2 * inset) / CGFloat(n)
         let barsTop = Theme.Overview.barsTop
         let barsBottom = h - Theme.Overview.barsBottomInset
-        let maxBar = barsBottom - barsTop - 2
+        let maxBar = barsBottom - barsTop - Theme.Overview.allDayMarkBottom
 
         // Bars, one per day.
         for i in 0..<n where busy[i] > 0 {
             let b = min(busy[i] / Theme.Overview.busyFull, 1)
             let alpha = Theme.Overview.barMinAlpha + (Theme.Overview.barMaxAlpha - Theme.Overview.barMinAlpha) * CGFloat(b)
-            let bh = max(CGFloat(b) * maxBar, 1)
+            let bh = max(CGFloat(b) * maxBar, Theme.Size.gridLine)
             ctx.setFillColor(p.accent.copy(alpha: alpha) ?? p.accent)
             ctx.fill(CGRect(x: inset + CGFloat(i) * k, y: barsBottom - bh,
                             width: max(k - Theme.Overview.barGap, Theme.Overview.minBarWidth), height: bh))
@@ -101,8 +115,8 @@ final class OverviewBand: NSView {
         for i in 0..<n {
             guard let color = allDay[i] else { continue }
             ctx.setFillColor(color)
-            ctx.fill(CGRect(x: inset + CGFloat(i) * k, y: h - Theme.Overview.allDayMark - 2,
-                            width: max(k, 1), height: Theme.Overview.allDayMark))
+            ctx.fill(CGRect(x: inset + CGFloat(i) * k, y: h - Theme.Overview.allDayMark - Theme.Overview.allDayMarkBottom,
+                            width: max(k, Theme.Overview.minBarWidth), height: Theme.Overview.allDayMark))
         }
         // Month ticks and labels.
         let cal = model.indexer.calendar
@@ -111,20 +125,24 @@ final class OverviewBand: NSView {
             guard let date = cal.date(from: DateComponents(year: year, month: m, day: 1)) else { continue }
             let x = (inset + CGFloat(model.indexer.index(of: date) - first) * k).rounded()
             ctx.setFillColor(p.separator)
-            ctx.fill(CGRect(x: x, y: 2, width: Theme.Size.gridLine, height: h - 4))
-            if let (line, _) = text.line(cal.shortMonthSymbols[m - 1], .smallStrong, maxWidth: k * 28) {
+            let tick = Theme.Overview.monthTickInset
+            ctx.fill(CGRect(x: x, y: tick, width: Theme.Size.gridLine, height: h - 2 * tick))
+            if let (line, _) = text.line(cal.shortMonthSymbols[m - 1], .smallStrong,
+                                         maxWidth: k * Theme.Overview.monthLabelDays) {
                 ctx.setFillColor(p.secondary)
-                ctx.textPosition = CGPoint(x: x + 3, y: 2 + font.ascender)
+                ctx.textPosition = CGPoint(x: x + Theme.Overview.labelInset, y: tick + font.ascender)
                 CTLineDraw(line, ctx)
             }
         }
         // The visible span.
         let span = model.span
         let spanRect = CGRect(x: inset + CGFloat(span.start - Double(first)) * k, y: barsTop,
-                              width: CGFloat(span.dayCount) * k, height: barsBottom - barsTop + 2)
+                              width: CGFloat(span.dayCount) * k,
+                              height: barsBottom - barsTop + Theme.Overview.allDayMarkBottom)
+        let half = Theme.Size.spanOutlineWidth / 2
         ctx.saveGState()
-        ctx.clip(to: bounds.insetBy(dx: 1, dy: 0))
-        ctx.addPath(CGPath(roundedRect: spanRect.insetBy(dx: 0.75, dy: 0.75), cornerWidth: Theme.Radius.spanOutline,
+        ctx.clip(to: bounds.insetBy(dx: Theme.Size.gridLine, dy: 0))
+        ctx.addPath(CGPath(roundedRect: spanRect.insetBy(dx: half, dy: half), cornerWidth: Theme.Radius.spanOutline,
                            cornerHeight: Theme.Radius.spanOutline, transform: nil))
         ctx.setStrokeColor(p.accent)
         ctx.setLineWidth(Theme.Size.spanOutlineWidth)
