@@ -1,6 +1,8 @@
 // Timeline/TimelineInput.swift — NSEvents → TimelineModel (spec goal 4): vertical scroll (any device) and
 // pinch zoom at the pointer; horizontal scroll or Shift+wheel pans; ←/→ page, T today, +/− zoom, Esc closes
-// the details, then the open day. Hover drives the slide (Slide) or the hover card (Click). The model applies
+// the details, then the open day. Hover drives the slide (Slide) or the hover card (Click). With time slots on,
+// the hour-range handles show while the pointer is in the hour gutter: drag one to move that end of the range,
+// double-click one to reset it to the whole day (spec goal 16). The model applies
 // Tiles' rules (←/→ and a sideways swipe turn the month, no zoom), so `TilesCanvas` shares all of this.
 import AppKit
 import CalSlideCore
@@ -45,8 +47,24 @@ extension TimelineCanvas {
         let p = convert(event.locationInWindow, from: nil)
         pointer = p
         model.hover(at: p, size: bounds.size)
+        updateHourGutter(at: p)
         updateCursor(at: p)
         startAnimatingIfNeeded()
+    }
+
+    /// Shows or hides the hour handles as the pointer enters or leaves the hour gutter (no fade).
+    private func updateHourGutter(at p: CGPoint?) {
+        let inside = p.map { prefs.timeSlots && renderer.hourArea?.gutterContains($0) == true } ?? false
+        if inside != pointerInHourGutter {
+            pointerInHourGutter = inside
+            needsDisplay = true
+        }
+    }
+
+    /// The handle under `p`, when the handles show.
+    private func hourHandle(at p: CGPoint) -> HourHandle? {
+        guard showsHourHandles else { return nil }
+        return renderer.hourArea?.handle(at: p)
     }
 
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
@@ -54,17 +72,50 @@ extension TimelineCanvas {
     override func mouseExited(with event: NSEvent) {
         pointer = nil
         model.hover(at: nil, size: bounds.size)
-        NSCursor.arrow.set()
+        if hourDrag == nil {
+            updateHourGutter(at: nil)
+            NSCursor.arrow.set()
+        }
         startAnimatingIfNeeded()
     }
 
     override func mouseDown(with event: NSEvent) {
         lastMouseDown = event.timestamp
         window?.makeFirstResponder(self)
+        let p = convert(event.locationInWindow, from: nil)
+        mouseDownOnHandle = false
+        guard let handle = hourHandle(at: p), let area = renderer.hourArea else { return }
+        mouseDownOnHandle = true
+        if event.clickCount >= 2 {
+            hourDrag = nil
+            model.resetHourRange()
+        } else {
+            hourDrag = (handle, area)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag = hourDrag else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        model.dragHourHandle(drag.handle, toY: Double(p.y - drag.area.top), height: Double(drag.area.bottom - drag.area.top))
+        NSCursor.resizeUpDown.set()
     }
 
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        if mouseDownOnHandle {
+            // A handle drag or double-click: not a click on the day or an event.
+            mouseDownOnHandle = false
+            if hourDrag != nil {
+                hourDrag = nil
+                model.endHourDrag()
+                needsDisplay = true
+            }
+            pointer = bounds.contains(p) ? p : nil
+            updateHourGutter(at: pointer)
+            if let pointer { updateCursor(at: pointer) } else { NSCursor.arrow.set() }
+            return
+        }
         guard bounds.contains(p) else { return }
         pointer = p
         // The transient details popover closes on this click's mouse-down; the click did only that,
@@ -78,7 +129,14 @@ extension TimelineCanvas {
     }
 
     private func updateCursor(at p: CGPoint) {
-        if model.hitRegions.contains(where: { $0.rect.contains(p) }) {
+        let handle = hourHandle(at: p)
+        let tip = handle.map {
+            $0 == .start ? String(localized: "Drag to change the first hour") : String(localized: "Drag to change the last hour")
+        }
+        if toolTip != tip { toolTip = tip }
+        if handle != nil {
+            NSCursor.resizeUpDown.set()
+        } else if model.hitRegions.contains(where: { $0.rect.contains(p) }) {
             NSCursor.pointingHand.set()
         } else {
             NSCursor.arrow.set()

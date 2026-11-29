@@ -24,6 +24,12 @@ struct TilesFrame {
     var allDayRows: [Int]
     var timeWidth: CGFloat
     var hours: ClosedRange<Int>
+    /// Hour labels by hour (time slots on), for the hour handles.
+    var hourLabels: [Int: String] = [:]
+    var todayStyle = TodayStyle()
+    var shadeWeekends = true
+    /// Set by the canvas: the pointer is in the open tile's hour gutter or a handle is being dragged.
+    var showHourHandles = false
 }
 
 extension TimelineRenderer {
@@ -35,14 +41,24 @@ extension TimelineRenderer {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        hourArea = nil
 
         ctx.setFillColor(p.canvas)
         ctx.fill(CGRect(origin: .zero, size: size))
         guard let first = frame.tiles.first else { return [] }
 
         // Weekend wash (opaque, pre-composited).
-        ctx.setFillColor(p.weekend)
-        for t in frame.tiles where frame.headers[t.day]?.isWeekend == true { ctx.fill(t.rect) }
+        if frame.shadeWeekends {
+            ctx.setFillColor(p.weekend)
+            for t in frame.tiles where frame.headers[t.day]?.isWeekend == true { ctx.fill(t.rect) }
+        }
+        // Today's background (opaque, over the weekend wash when today is a weekend day).
+        let todayTile = frame.tiles.first { $0.day == frame.today }
+        if frame.todayStyle.background, let t = todayTile {
+            let weekend = frame.shadeWeekends && frame.headers[t.day]?.isWeekend == true
+            ctx.setFillColor(weekend ? p.todayWashWeekend : p.todayWash)
+            ctx.fill(t.rect)
+        }
 
         // Grid lines: between columns from the weekday strip down, and above every week.
         let row0 = frame.tiles.prefix { $0.row == first.row }
@@ -71,9 +87,10 @@ extension TimelineRenderer {
 
         // The open tile's agenda card.
         let cardTile = frame.cardDay.flatMap { day in frame.tiles.first { $0.day == day } }
-        if let t = cardTile {
-            drawCard(t.rect.insetBy(dx: Theme.Size.cardInset.width, dy: Theme.Size.cardInset.width), p, ctx)
-        }
+        func cardRect(_ t: Tile) -> CGRect { t.rect.insetBy(dx: Theme.Size.cardInset.width, dy: Theme.Size.cardInset.width) }
+        if let t = cardTile { drawCard(cardRect(t), p, ctx) }
+        // Today's border, on the card's outline (it takes the card's place when today is open).
+        if frame.todayStyle.border, let t = todayTile { drawTodayBorder(cardRect(t), p, ctx) }
 
         var hits: [HitRegion] = []
         // Rows of all-day bars each week keeps room for: the open tile's week shows all of them.
@@ -83,14 +100,21 @@ extension TimelineRenderer {
             return min(frame.allDayRows[row], cap)
         }
         drawTileAllDay(frame, p, ctx, maxRows: allDayRows, hits: &hits)
+        /// Where a tile's events go: under its date and all-day rows, down to the card inset. With time slots
+        /// on, the open tile's hours stop `contentInset` short of its card edge, so the last hour's handle sits
+        /// inside the card.
+        func eventArea(_ t: Tile) -> (top: CGFloat, bottom: CGFloat) {
+            let rows = allDayRows(t.row)
+            let top = t.rect.minY + T.dateLine + (rows > 0 ? CGFloat(rows) * Theme.Size.allDayRow + Theme.Row.gap : 0)
+            let inset = frame.timeSlots && t.day == frame.cardDay ? Theme.Size.contentInset : 0
+            return (top, t.rect.maxY - Theme.Size.cardInset.height - inset)
+        }
 
         for t in frame.tiles {
             guard let h = frame.headers[t.day] else { continue }
             drawTileDate(t, h, frame, p, ctx)
             guard let content = frame.days[t.day], !content.timed.isEmpty else { continue }
-            let rows = allDayRows(t.row)
-            let top = t.rect.minY + T.dateLine + (rows > 0 ? CGFloat(rows) * Theme.Size.allDayRow + Theme.Row.gap : 0)
-            let bottom = t.rect.maxY - Theme.Size.cardInset.height
+            let (top, bottom) = eventArea(t)
             guard bottom > top else { continue }
             if !t.inMonth { ctx.setAlpha(T.outsideAlpha) }
             let column = Column(day: t.day, x: t.rect.minX, width: t.rect.width)
@@ -100,6 +124,7 @@ extension TimelineRenderer {
                 let agenda = t.day == frame.cardDay && level == .full
                 if agenda {
                     drawSlotAgenda(content, tile: t, frame, p, ctx, top: top, bottom: bottom, hourY: hourY, hits: &hits)
+                    hourArea = HourArea(minX: t.rect.minX + Theme.Size.cardInset.width, top: top, bottom: bottom)
                 } else {
                     // Detail follows height here: an hour too short for a title gets coloured ticks.
                     let hourHeight = (bottom - top) / CGFloat(max(frame.hours.upperBound - frame.hours.lowerBound, 1))
@@ -121,6 +146,14 @@ extension TimelineRenderer {
             }
             if !t.inMonth { ctx.setAlpha(1) }
         }
+        if frame.timeSlots, hourArea == nil, let t = cardTile, DetailLevel.forColumnWidth(t.rect.width) == .full {
+            // An open tile without events still takes the handles.
+            let (top, bottom) = eventArea(t)
+            if bottom > top { hourArea = HourArea(minX: t.rect.minX + Theme.Size.cardInset.width, top: top, bottom: bottom) }
+        }
+        if frame.showHourHandles, let area = hourArea {
+            drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, p, ctx)
+        }
         return hits
     }
 
@@ -132,13 +165,15 @@ extension TimelineRenderer {
         let dateWidth = text.width(h.date, .date)
         var dateX = x + T.dateInset
         var right = dateX + dateWidth
-        if t.day == frame.today {
+        let isToday = t.day == frame.today
+        let badged = isToday && frame.todayStyle.badge
+        if badged {
             let badge = drawTodayBadge(at: CGPoint(x: x + Theme.Space.xs, y: y + T.badgeTop), minSize: T.badge,
                                        dateWidth: dateWidth, maxWidth: w - Theme.Space.s, p, ctx)
             dateX = badge.midX - dateWidth / 2
             right = badge.maxX
         }
-        let color = t.day == frame.today ? p.onAccent : (t.inMonth ? p.label : p.tertiary)
+        let color = todayDateColor(isToday, badged: badged, p, otherwise: t.inMonth ? p.label : p.tertiary)
         put(h.date, .date, x: dateX, baseline: y + T.dateBaseline, maxWidth: w - Theme.Space.s, color, ctx)
         var weekWidth: CGFloat = 0
         if frame.weekNumbers && h.isFirstWeekday {

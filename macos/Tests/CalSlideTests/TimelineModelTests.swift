@@ -506,4 +506,104 @@ final class TimelineModelTests: XCTestCase {
         XCTAssertEqual(model.progress, 1, "the weekday strip collapsed the slide")
         XCTAssertEqual(model.cardDay, model.monthGrid.weeks[0][tile.col], "the strip opens the column's first week")
     }
+
+    // MARK: Hour range in the calendar (spec goal 16)
+
+    func testDraggingTheStartHandleSnapsToWholeHours() {
+        let model = makeModel()
+        // 0–24 over 480 pt: 20 pt per hour.
+        model.dragHourHandle(.start, toY: 165, height: 480)  // 8.25 h
+        XCTAssertEqual(prefs.hourRange, HourRange(start: 8, end: 24))
+        model.dragHourHandle(.start, toY: 175, height: 480)  // 8.75 h → 9
+        XCTAssertEqual(prefs.hourStart, 9)
+        model.endHourDrag()
+    }
+
+    func testHourDragKeepsTheMappingItStartedWith() {
+        let model = makeModel()
+        prefs.hourRange = HourRange(start: 8, end: 20)  // 12 h over 480 pt: 40 pt per hour
+        model.dragHourHandle(.end, toY: 400, height: 480)  // 8 + 10 = 18
+        XCTAssertEqual(prefs.hourEnd, 18)
+        // The range changed under the pointer; the drag still maps y with the range it started with.
+        model.dragHourHandle(.end, toY: 440, height: 480)  // 8 + 11 = 19
+        XCTAssertEqual(prefs.hourEnd, 19)
+        model.endHourDrag()
+        // A new drag maps with the new range (8–19: 11 h over 440 pt = 40 pt per hour).
+        model.dragHourHandle(.end, toY: 400, height: 440)
+        XCTAssertEqual(prefs.hourEnd, 18)
+    }
+
+    func testHourDragKeepsAtLeastFourHours() {
+        let model = makeModel()
+        prefs.hourRange = HourRange(start: 8, end: 18)
+        model.dragHourHandle(.start, toY: 1000, height: 480)  // far below the end
+        XCTAssertEqual(prefs.hourRange, HourRange(start: 14, end: 18))
+        model.endHourDrag()
+        model.dragHourHandle(.end, toY: -1000, height: 480)  // far above the start
+        XCTAssertEqual(prefs.hourRange, HourRange(start: 14, end: 18))
+        model.endHourDrag()
+        // A range shorter than 4 h (from Settings) grows to 4 h as soon as a handle moves.
+        prefs.hourRange = HourRange(start: 10, end: 12)
+        model.dragHourHandle(.start, toY: 0, height: 480)
+        XCTAssertEqual(prefs.hourRange, HourRange(start: 10, end: 14))
+        model.endHourDrag()
+    }
+
+    func testHourDragClampsToTheDay() {
+        let model = makeModel()
+        prefs.hourRange = HourRange(start: 6, end: 22)
+        model.dragHourHandle(.start, toY: -5000, height: 480)
+        XCTAssertEqual(prefs.hourStart, 0)
+        model.endHourDrag()
+        model.dragHourHandle(.end, toY: 5000, height: 480)
+        XCTAssertEqual(prefs.hourEnd, 24)
+        model.endHourDrag()
+    }
+
+    func testDoubleClickResetsTheHourRange() {
+        let model = makeModel()
+        prefs.hourRange = HourRange(start: 7, end: 19)
+        model.resetHourRange()
+        XCTAssertEqual(prefs.hourRange, .all)
+    }
+
+    func testNudgingTheHourRange() {
+        let model = makeModel()
+        prefs.hourRange = HourRange(start: 8, end: 12)
+        model.nudgeHour(.start, by: 1)
+        XCTAssertEqual(prefs.hourStart, 8, "start can't come within 4 h of the end")
+        model.nudgeHour(.start, by: -1)
+        XCTAssertEqual(prefs.hourStart, 7)
+        model.nudgeHour(.end, by: 1)
+        XCTAssertEqual(prefs.hourEnd, 13)
+        model.nudgeHour(.end, by: -2)
+        XCTAssertEqual(prefs.hourEnd, 11)
+        model.nudgeHour(.end, by: -1)
+        XCTAssertEqual(prefs.hourEnd, 11)
+        prefs.hourRange = .all
+        model.nudgeHour(.start, by: -1)
+        model.nudgeHour(.end, by: 1)
+        XCTAssertEqual(prefs.hourRange, .all)
+        XCTAssertFalse(HourRange.all.canNudge(.start, by: -1))
+        XCTAssertTrue(HourRange.all.canNudge(.start, by: 1))
+        XCTAssertFalse(HourRange.all.canNudge(.end, by: 1))
+        XCTAssertTrue(HourRange.all.canNudge(.end, by: -1))
+    }
+
+    // MARK: First day of the week (spec goal 17)
+
+    func testFirstWeekdayChangesTheMonthGrid() {
+        let model = makeModel()
+        model.setView(.tiles)
+        let cal = indexer.calendar
+        prefs.firstWeekday = 1
+        XCTAssertEqual(cal.component(.weekday, from: indexer.startOfDay(model.monthGrid.weeks[0][0])), 1)
+        prefs.firstWeekday = 2
+        XCTAssertEqual(cal.component(.weekday, from: indexer.startOfDay(model.monthGrid.weeks[0][0])), 2)
+        prefs.firstWeekday = 7
+        XCTAssertEqual(cal.component(.weekday, from: indexer.startOfDay(model.monthGrid.weeks[0][0])), 7)
+        XCTAssertTrue(model.monthGrid.weeks.joined().contains(day(2026, 12, 1)))
+        prefs.firstWeekday = 0
+        XCTAssertEqual(model.firstWeekday, indexer.firstWeekday)
+    }
 }

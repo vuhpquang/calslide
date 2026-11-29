@@ -45,8 +45,16 @@ enum Snapshot {
         case tiles = "tiles"
         case tilesSlide = "tiles-slide"
         case tilesSlots = "tiles-slots"
+        // Task 9b (spec goals 14–16).
+        case todayStyles = "today-styles"
+        case todayNoBadge = "today-no-badge"
+        case accentOrange = "accent-orange"
+        case hourHandles = "hour-handles"
+        case hourHandlesTiles = "hour-handles-tiles"
 
-        var isTiles: Bool { self == .tiles || self == .tilesSlide || self == .tilesSlots }
+        var isTiles: Bool { [.tiles, .tilesSlide, .tilesSlots, .hourHandlesTiles].contains(self) }
+        /// The hour-range handles show (as with the pointer in the hour gutter).
+        var showsHourHandles: Bool { self == .hourHandles || self == .hourHandlesTiles }
     }
 
     static func run() async {
@@ -61,9 +69,11 @@ enum Snapshot {
             prepare(state, env)
             await env.store.waitForLoads()
             for (mode, appearance) in appearances {
-                renderTimeline(env, appearance: appearance, to: dir.appendingPathComponent("\(state.rawValue)-\(mode).png"))
+                renderTimeline(env, appearance: appearance, handles: state.showsHourHandles,
+                               to: dir.appendingPathComponent("\(state.rawValue)-\(mode).png"))
             }
         }
+        prepare(.monthStacked, env)
 
         let indexer = env.indexer
         let today = env.timeline.today
@@ -118,7 +128,7 @@ enum Snapshot {
         await updater.checkNow(userInitiated: true)
         let panes = CalSlideSettings.panes(env: env)
         let settingsSize = CGSize(width: ShellTokens.Size.settingsWidth, height: ShellTokens.Size.settingsHeight)
-        for pane in ["general", "calendars", SettingsShell.updatesPaneID, SettingsShell.aboutPaneID] {
+        for pane in ["general", "appearance", "calendars", SettingsShell.updatesPaneID, SettingsShell.aboutPaneID] {
             renderWindow(dir, "settings-\(pane)", settingsSize,
                          SettingsShell(app: .calSlide, updater: updater, panes: panes, selection: .constant(pane)))
         }
@@ -175,17 +185,22 @@ enum Snapshot {
             view.delegate?.menuNeedsUpdate?(view)
             view.update()
             var lines = [heading]
-            for item in view.items {
-                if item.isSeparatorItem { lines.append("  ----"); continue }
-                var mods = ""
-                if item.keyEquivalentModifierMask.contains(.control) { mods += "⌃" }
-                if item.keyEquivalentModifierMask.contains(.option) { mods += "⌥" }
-                if item.keyEquivalentModifierMask.contains(.shift) { mods += "⇧" }
-                if item.keyEquivalentModifierMask.contains(.command) { mods += "⌘" }
-                let key = item.keyEquivalent.isEmpty ? "" : " \(mods)\(item.keyEquivalent.uppercased())"
-                let check = item.state == .on ? "✓ " : "  "
-                lines.append("  \(check)\(item.title)\(key)\(item.isEnabled ? "" : "  [disabled]")")
+            func list(_ menu: NSMenu, indent: String) {
+                menu.update()
+                for item in menu.items {
+                    if item.isSeparatorItem { lines.append("\(indent)----"); continue }
+                    var mods = ""
+                    if item.keyEquivalentModifierMask.contains(.control) { mods += "⌃" }
+                    if item.keyEquivalentModifierMask.contains(.option) { mods += "⌥" }
+                    if item.keyEquivalentModifierMask.contains(.shift) { mods += "⇧" }
+                    if item.keyEquivalentModifierMask.contains(.command) { mods += "⌘" }
+                    let key = item.keyEquivalent.isEmpty ? "" : " \(mods)\(Self.keyName(item.keyEquivalent))"
+                    let check = item.state == .on ? "✓ " : "  "
+                    lines.append("\(indent)\(check)\(item.title)\(key)\(item.isEnabled ? "" : "  [disabled]")")
+                    if let sub = item.submenu { list(sub, indent: indent + "    ") }
+                }
             }
+            list(view, indent: "  ")
             return lines.joined(separator: "\n") + "\n"
         }
         var out = await describe("Default (Timeline, Slide, time slots off, sidebar hidden):")
@@ -201,12 +216,26 @@ enum Snapshot {
         print("snapshot: \(url.lastPathComponent)")
     }
 
+    /// A key equivalent as the menu shows it (arrows as ↑ ↓).
+    private static func keyName(_ key: String) -> String {
+        switch key.unicodeScalars.first.map({ Int($0.value) }) {
+        case NSUpArrowFunctionKey: "↑"
+        case NSDownArrowFunctionKey: "↓"
+        default: key.uppercased()
+        }
+    }
+
     private static func prepare(_ state: TimelineState, _ env: AppEnvironment) {
         let model = env.timeline
         let today = model.today
         model.setView(state.isTiles ? .tiles : .timeline)
         model.setInteraction(.slide)
         env.prefs.timeSlots = false
+        env.prefs.accentChoice = .teal
+        env.prefs.todayBorder = true
+        env.prefs.todayBackground = true
+        env.prefs.todayBadge = true
+        env.prefs.hourRange = .all
         model.span = TimeSpan.month(containing: today, indexer: env.indexer)
         model.pose(focus: nil, progress: 0)
         switch state {
@@ -225,7 +254,7 @@ enum Snapshot {
             }
         case .week:
             let weekday = env.indexer.calendar.component(.weekday, from: env.indexer.startOfDay(today))
-            let offset = (weekday - env.indexer.calendar.firstWeekday + 7) % 7
+            let offset = (weekday - model.firstWeekday + 7) % 7
             model.span = TimeSpan(start: Double(today - offset), dayCount: 7)
         case .year:
             let year = env.indexer.calendar.component(.year, from: env.indexer.startOfDay(today))
@@ -235,16 +264,28 @@ enum Snapshot {
             model.span = TimeSpan(start: Double(first), dayCount: Double(env.indexer.index(of: next) - first))
         case .tiles:
             break
-        case .tilesSlide, .tilesSlots:
-            env.prefs.timeSlots = state == .tilesSlots
+        case .tilesSlide, .tilesSlots, .hourHandlesTiles:
+            env.prefs.timeSlots = state != .tilesSlide
+            if state == .hourHandlesTiles { env.prefs.hourRange = HourRange(start: 8, end: 20) }
             if let at = model.monthGrid.position(of: today) {
                 model.pose(focus: Double(at.col) + 0.5, row: Double(at.row) + 0.5, progress: 1)
             }
+        case .todayStyles, .todayNoBadge:
+            // Two weeks around today: wide enough columns to see the border, the wash and the badge.
+            model.span = TimeSpan(start: Double(today - 6), dayCount: 14)
+            env.prefs.todayBadge = state == .todayStyles
+        case .accentOrange:
+            env.prefs.accentChoice = .orange
+            model.pose(focus: Double(today) + 0.5, progress: 1)
+        case .hourHandles:
+            env.prefs.timeSlots = true
+            env.prefs.hourRange = HourRange(start: 8, end: 20)
         }
     }
 
     /// The overview band over the canvas (timeline or tiles, by the view pref), like the window's content.
-    private static func renderTimeline(_ env: AppEnvironment, appearance: NSAppearance.Name, to url: URL) {
+    private static func renderTimeline(_ env: AppEnvironment, appearance: NSAppearance.Name, handles: Bool = false,
+                                       to url: URL) {
         let size = contentSize
         let container = FlippedView(frame: CGRect(origin: .zero, size: size))
         let band = OverviewBand(model: env.timeline, store: env.store)
@@ -253,6 +294,7 @@ enum Snapshot {
             ? TilesCanvas(model: env.timeline, store: env.store, prefs: env.prefs)
             : TimelineCanvas(model: env.timeline, store: env.store, prefs: env.prefs)
         canvas.frame = CGRect(x: 0, y: Theme.Size.overview, width: size.width, height: size.height - Theme.Size.overview)
+        canvas.pointerInHourGutter = handles
         container.addSubview(band)
         container.addSubview(canvas)
         capture(container, appearance: appearance, to: url)

@@ -116,7 +116,10 @@ final class TimelineModel {
     @ObservationIgnored private var swipeTurned = false
     /// Time of the last phaseless precise scroll event, to find where its gesture ends.
     @ObservationIgnored private var lastPhaselessScroll: TimeInterval?
-    @ObservationIgnored private var gridCache: MonthGrid?
+    @ObservationIgnored private var gridCache: (grid: MonthGrid, firstWeekday: Int)?
+    /// The hour range a handle drag started with: y maps through it for the whole drag, so the range
+    /// changing under the pointer doesn't feed back into the drag.
+    @ObservationIgnored private var hourDragAnchor: (handle: HourHandle, range: HourRange)?
     /// Tiles: the first day of the month shown last, to close an opened tile when the month changes.
     @ObservationIgnored private var shownMonth: Int?
 
@@ -193,12 +196,19 @@ final class TimelineModel {
     /// The span's middle day: the date both views keep.
     private var middleDay: Int { Int((span.start + span.dayCount / 2).rounded(.down)) }
 
+    /// The first day of the week in effect (Settings → General), 1 = Sunday … 7 = Saturday. The one
+    /// `DayIndexer` keeps the system calendar; the grid and week numbers take this instead.
+    var firstWeekday: Int { prefs.effectiveFirstWeekday(system: indexer.firstWeekday) }
+
     /// Tiles: the month containing the span's middle day, as weeks × 7.
     var monthGrid: MonthGrid {
         let middle = middleDay
-        if let grid = gridCache, grid.monthDays.contains(middle) { return grid }
-        let grid = MonthGrid.make(containing: middle, indexer: indexer)
-        gridCache = grid
+        let weekStart = firstWeekday
+        if let cache = gridCache, cache.firstWeekday == weekStart, cache.grid.monthDays.contains(middle) {
+            return cache.grid
+        }
+        let grid = MonthGrid.make(containing: middle, indexer: indexer, firstWeekday: weekStart)
+        gridCache = (grid, weekStart)
         return grid
     }
 
@@ -450,6 +460,36 @@ final class TimelineModel {
     func closeCards() {
         if selectedEventID != nil { selectedEventID = nil }
         if hoverCardDay != nil { hoverCardDay = nil }
+    }
+
+    // MARK: Hour range (time slots)
+
+    /// A hour-range handle dragged to `y`, measured from the top of the hour area `height` tall (the area
+    /// that showed the range when the drag began). Whole hours, at least `HourRange.minimumHours`, 0…24.
+    func dragHourHandle(_ which: HourHandle, toY y: Double, height: Double) {
+        guard height > 0 else { return }
+        if hourDragAnchor?.handle != which { hourDragAnchor = (which, prefs.hourRange) }
+        guard let anchor = hourDragAnchor?.range else { return }
+        let hour = Double(anchor.start) + y / height * Double(anchor.end - anchor.start)
+        let moved = prefs.hourRange.moving(which, toHour: hour)
+        if moved != prefs.hourRange { prefs.hourRange = moved }
+    }
+
+    /// The drag is over: the next one maps y through the range it starts with.
+    func endHourDrag() {
+        hourDragAnchor = nil
+    }
+
+    /// The View → Hour Range items: one end moved by whole hours.
+    func nudgeHour(_ which: HourHandle, by hours: Int) {
+        let moved = prefs.hourRange.nudged(which, by: hours)
+        if moved != prefs.hourRange { prefs.hourRange = moved }
+    }
+
+    /// Double-click on a handle, or View → Hour Range → Reset: the whole day.
+    func resetHourRange() {
+        hourDragAnchor = nil
+        if prefs.hourRange != .all { prefs.hourRange = .all }
     }
 
     // MARK: Tiles months

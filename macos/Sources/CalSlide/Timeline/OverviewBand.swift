@@ -1,5 +1,5 @@
 // Timeline/OverviewBand.swift — the year overview band (DESIGN.md §5): one bar per day of the year by busy
-// hours, an all-day mark under days with an all-day event, month labels, a now tick and the visible span
+// hours, an all-day mark under days with an all-day event, month labels, today's tick and the visible span
 // outlined in the accent (in Tiles, the month shown). Click or drag centres the span there.
 import AppKit
 import CalSlideCore
@@ -18,7 +18,7 @@ final class OverviewBand: NSView {
     private var allDay: [CGColor?] = []
     /// The year a drag started in, so the band doesn't switch years under the pointer.
     private var dragYear: Int?
-    private var cachedPalette: (name: NSAppearance.Name, palette: TimelinePalette)?
+    private var cachedPalette: (name: NSAppearance.Name, accent: AccentChoice, palette: TimelinePalette)?
     private var observing = false
 
     init(model: TimelineModel, store: CalendarStore) {
@@ -29,6 +29,14 @@ final class OverviewBand: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         setAccessibilityRole(.slider)
         setAccessibilityLabel(String(localized: "Year overview"))
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
+    }
+
+    @objc private func systemColorsChanged() {
+        AccentState.shared.refreshSystem()
+        cachedPalette = nil
+        needsDisplay = true
     }
 
     @available(*, unavailable)
@@ -51,9 +59,10 @@ final class OverviewBand: NSView {
 
     private var palette: TimelinePalette {
         let name = effectiveAppearance.name
-        if let cached = cachedPalette, cached.name == name { return cached.palette }
+        let accent = Theme.accentChoice
+        if let cached = cachedPalette, cached.name == name, cached.accent == accent { return cached.palette }
         let resolved = TimelinePalette.resolve(for: effectiveAppearance)
-        cachedPalette = (name, resolved)
+        cachedPalette = (name, accent, resolved)
         return resolved
     }
 
@@ -64,6 +73,7 @@ final class OverviewBand: NSView {
         withObservationTracking {
             _ = model.visibleSpan
             _ = calendars.revision
+            _ = model.prefs.accent
         } onChange: { [weak self] in
             MainActor.assumeIsolated {
                 self?.observing = false
@@ -155,10 +165,10 @@ final class OverviewBand: NSView {
         ctx.setLineWidth(Theme.Size.spanOutlineWidth)
         ctx.strokePath()
         ctx.restoreGState()
-        // Now.
+        // Today (the accent, like today in the canvas).
         let today = model.today
         if today >= first && today < first + n {
-            ctx.setFillColor(p.now)
+            ctx.setFillColor(p.accent)
             ctx.fill(CGRect(x: inset + CGFloat(today - first) * k, y: barsTop, width: Theme.Overview.nowTick,
                             height: barsBottom - barsTop))
         }

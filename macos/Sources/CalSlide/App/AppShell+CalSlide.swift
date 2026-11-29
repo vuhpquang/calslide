@@ -3,6 +3,7 @@
 import AboutKit
 import AppKit
 import AppShellCore
+import SwiftUI
 import UpdaterKit
 
 extension AppIdentity {
@@ -11,6 +12,8 @@ extension AppIdentity {
         tagline: "Slide through your whole calendar at a glance",
         repo: "vuhpquang/calslide",
         firstYear: 2026,
+        // The About and Settings links take CalSlide's accent (teal unless the owner picked another).
+        accent: Color(nsColor: Theme.accent),
         whatsNew: .automatic
     )
 }

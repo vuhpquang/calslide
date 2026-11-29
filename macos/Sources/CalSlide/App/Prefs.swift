@@ -10,6 +10,36 @@ enum ViewMode: String, Codable, Sendable {
     case tiles
 }
 
+/// How times are written (event times, hour labels, popovers). `system` follows the locale and the user's
+/// 24-hour setting.
+enum TimeFormat: String, CaseIterable, Sendable {
+    case system
+    case h12
+    case h24
+
+    /// A formatter for "9:30" / "9:30 AM" / "09:30" in `calendar`'s locale and time zone.
+    func formatter(calendar: Calendar) -> DateFormatter {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = calendar.locale ?? .autoupdatingCurrent
+        switch self {
+        case .system: f.setLocalizedDateFormatFromTemplate("jmm")
+        case .h12: f.setLocalizedDateFormatFromTemplate("hmma")
+        case .h24: f.setLocalizedDateFormatFromTemplate("HHmm")
+        }
+        return f
+    }
+}
+
+/// What the window shows when CalSlide opens.
+enum LaunchShows: String, CaseIterable, Sendable {
+    /// The month containing today.
+    case thisMonth
+    /// The span that was visible at quit (the month containing today until there is one).
+    case lastPlace
+}
+
 @MainActor
 @Observable
 final class Prefs {
@@ -24,7 +54,19 @@ final class Prefs {
         static let hourEnd = "calslide.hourEnd"
         static let weekNumbers = "calslide.weekNumbers"
         static let sidebarVisible = "calslide.sidebarVisible"
+        static let todayBorder = "calslide.today.border"
+        static let todayBackground = "calslide.today.background"
+        static let todayBadge = "calslide.today.badge"
+        static let accent = "calslide.accent"
+        static let firstWeekday = "calslide.firstWeekday"
+        static let timeFormat = "calslide.timeFormat"
+        static let shadeWeekends = "calslide.shadeWeekends"
+        static let showOverview = "calslide.showOverview"
+        static let launchShows = "calslide.launchShows"
     }
+
+    /// The first-day-of-week choices: 0 = the system's, 1 = Sunday, 2 = Monday, 7 = Saturday.
+    static let firstWeekdayChoices = [0, 2, 1, 7]
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -74,6 +116,33 @@ final class Prefs {
     var weekNumbers: Bool { didSet { defaults.set(weekNumbers, forKey: Key.weekNumbers) } }
     var sidebarVisible: Bool { didSet { defaults.set(sidebarVisible, forKey: Key.sidebarVisible) } }
 
+    /// Today's highlight (Settings → Appearance): each part switchable, all three on by default.
+    var todayBorder: Bool { didSet { defaults.set(todayBorder, forKey: Key.todayBorder) } }
+    var todayBackground: Bool { didSet { defaults.set(todayBackground, forKey: Key.todayBackground) } }
+    var todayBadge: Bool { didSet { defaults.set(todayBadge, forKey: Key.todayBadge) } }
+
+    /// The accent as stored (`AccentChoice.rawValue`). Setting it makes it the accent `Theme` resolves.
+    var accent: String {
+        didSet {
+            defaults.set(accent, forKey: Key.accent)
+            Theme.setAccent(AccentChoice.parse(accent))
+        }
+    }
+
+    var accentChoice: AccentChoice {
+        get { AccentChoice.parse(accent) }
+        set { accent = newValue.rawValue }
+    }
+
+    /// 0 = the system's first day of the week, else 1 = Sunday … 7 = Saturday (one of `firstWeekdayChoices`).
+    var firstWeekday: Int { didSet { defaults.set(firstWeekday, forKey: Key.firstWeekday) } }
+    var timeFormat: TimeFormat { didSet { defaults.set(timeFormat.rawValue, forKey: Key.timeFormat) } }
+    /// The Saturday/Sunday wash.
+    var shadeWeekends: Bool { didSet { defaults.set(shadeWeekends, forKey: Key.shadeWeekends) } }
+    /// The year overview band above the canvas.
+    var showOverview: Bool { didSet { defaults.set(showOverview, forKey: Key.showOverview) } }
+    var launchShows: LaunchShows { didSet { defaults.set(launchShows.rawValue, forKey: Key.launchShows) } }
+
     init(defaults: UserDefaults,
          reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         self.defaults = defaults
@@ -91,10 +160,28 @@ final class Prefs {
         hourEnd = hours.end
         weekNumbers = defaults.object(forKey: Key.weekNumbers) as? Bool ?? false
         sidebarVisible = defaults.object(forKey: Key.sidebarVisible) as? Bool ?? false
+        todayBorder = defaults.object(forKey: Key.todayBorder) as? Bool ?? true
+        todayBackground = defaults.object(forKey: Key.todayBackground) as? Bool ?? true
+        todayBadge = defaults.object(forKey: Key.todayBadge) as? Bool ?? true
+        let accent = defaults.string(forKey: Key.accent) ?? AccentChoice.teal.rawValue
+        self.accent = accent
+        let weekday = defaults.object(forKey: Key.firstWeekday) as? Int ?? 0
+        firstWeekday = Self.firstWeekdayChoices.contains(weekday) ? weekday : 0
+        timeFormat = defaults.string(forKey: Key.timeFormat).flatMap(TimeFormat.init(rawValue:)) ?? .system
+        shadeWeekends = defaults.object(forKey: Key.shadeWeekends) as? Bool ?? true
+        showOverview = defaults.object(forKey: Key.showOverview) as? Bool ?? true
+        launchShows = defaults.string(forKey: Key.launchShows).flatMap(LaunchShows.init(rawValue:)) ?? .lastPlace
+        Theme.setAccent(AccentChoice.parse(accent))
     }
 
-    /// The saved window, or the month containing `today`.
+    /// The first day of the week in effect: the chosen one, or `system` (the calendar's) when none is.
+    func effectiveFirstWeekday(system: Int) -> Int {
+        firstWeekday == 0 ? system : firstWeekday
+    }
+
+    /// Where I left off (the saved window, when there is one), or the month containing `today`.
     func initialSpan(indexer: DayIndexer, today: Date = Date()) -> TimeSpan {
-        span ?? TimeSpan.month(containing: indexer.index(of: today), indexer: indexer)
+        let month = TimeSpan.month(containing: indexer.index(of: today), indexer: indexer)
+        return launchShows == .lastPlace ? span ?? month : month
     }
 }

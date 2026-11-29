@@ -73,4 +73,24 @@ final class TileLayoutTests: XCTestCase {
         XCTAssertNil(g.position(of: 99))
         XCTAssertNil(g.position(of: 135))
     }
+
+    func testMonthGridFirstWeekdayOverride() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        cal.firstWeekday = 1  // the system says Sunday
+        let ix = DayIndexer(calendar: cal)
+        let dec10 = ix.index(of: cal.date(from: DateComponents(year: 2026, month: 12, day: 10))!)
+        let sunday = MonthGrid.make(containing: dec10, indexer: ix)
+        XCTAssertEqual(ix.components(sunday.weeks[0][0]).day, 29, "Sun 29 Nov 2026")
+        XCTAssertEqual(ix.components(sunday.weeks[0][0]).weekday, 1)
+        let monday = MonthGrid.make(containing: dec10, indexer: ix, firstWeekday: 2)
+        XCTAssertEqual(ix.components(monday.weeks[0][0]).day, 30, "Mon 30 Nov 2026")
+        XCTAssertEqual(ix.components(monday.weeks[0][0]).weekday, 2)
+        let saturday = MonthGrid.make(containing: dec10, indexer: ix, firstWeekday: 7)
+        XCTAssertEqual(ix.components(saturday.weeks[0][0]).day, 28, "Sat 28 Nov 2026")
+        for grid in [sunday, monday, saturday] {
+            XCTAssertTrue(grid.weeks.joined().contains(grid.monthDays.lowerBound))
+            XCTAssertTrue(grid.weeks.joined().contains(grid.monthDays.upperBound))
+        }
+    }
 }

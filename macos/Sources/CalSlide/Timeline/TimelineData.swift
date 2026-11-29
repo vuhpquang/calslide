@@ -14,6 +14,11 @@ final class TimelineData {
     private var revision = -1
     private var hours = 0...24
     private var hidden: Set<String> = []
+    private var timeFormat: TimeFormat
+    /// The first day of the week the headers (week starts, week numbers) were made with.
+    private var firstWeekday: Int
+    /// The indexer's calendar with that first day of the week, for week numbers.
+    private var weekCalendar: Calendar
     private var contents: [Int: DayContent] = [:]
     private var slotContents: [Int: DayContent] = [:]
     private var headers: [Int: DayHeader] = [:]
@@ -23,18 +28,18 @@ final class TimelineData {
     private var allDayCache: (bars: [AllDayItem], rows: Int) = ([], 0)
     /// Tiles: all-day rows per week, by the week's first day.
     private var weekAllDay: [Int: (bars: [AllDayItem], rows: Int)] = [:]
-    private let timeFormatter: DateFormatter
+    private var timeFormatter: DateFormatter
     private(set) var timeWidth: CGFloat = 0
 
     init(model: TimelineModel, store: CalendarStore, prefs: Prefs) {
         self.model = model
         self.calendars = store
         self.prefs = prefs
-        timeFormatter = DateFormatter()
-        timeFormatter.calendar = model.indexer.calendar
-        timeFormatter.timeZone = model.indexer.calendar.timeZone
-        timeFormatter.locale = model.indexer.calendar.locale ?? .current
-        timeFormatter.setLocalizedDateFormatFromTemplate("jmm")
+        timeFormat = prefs.timeFormat
+        timeFormatter = prefs.timeFormat.formatter(calendar: model.indexer.calendar)
+        firstWeekday = model.firstWeekday
+        weekCalendar = model.indexer.calendar
+        weekCalendar.firstWeekday = firstWeekday
     }
 
     /// The frame for the current state at `size`.
@@ -57,7 +62,8 @@ final class TimelineData {
         return TimelineFrame(size: size, columns: columns, today: today, nowFraction: slots ? nowFraction(today) : nil,
                              cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
                              headers: headerMap, days: days, allDay: allDay.bars, allDayRows: allDay.rows,
-                             timeWidth: timeWidth, hourLabels: slots ? hourLabelStrings() : [:])
+                             timeWidth: timeWidth, hourLabels: slots ? hourLabelStrings() : [:],
+                             todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends)
     }
 
     /// Tiles: the frame for the current state at `size` (the month grid under its weekday names).
@@ -80,7 +86,13 @@ final class TimelineData {
         return TilesFrame(size: size, tiles: tiles, today: today, cardDay: model.cardDay, timeSlots: slots,
                           weekNumbers: prefs.weekNumbers, nowFraction: slots ? nowFraction(today) : nil,
                           headers: headerMap, days: days, allDay: allDay.map(\.bars), allDayRows: allDay.map(\.rows),
-                          timeWidth: timeWidth, hours: hours)
+                          timeWidth: timeWidth, hours: hours, hourLabels: slots ? hourLabelStrings() : [:],
+                          todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends)
+    }
+
+    /// Today's highlight parts (Settings → Appearance).
+    private var todayStyle: TodayStyle {
+        TodayStyle(border: prefs.todayBorder, background: prefs.todayBackground, badge: prefs.todayBadge)
     }
 
     /// A calendar's paint (grey when the calendar is unknown).
@@ -100,7 +112,10 @@ final class TimelineData {
         return hourLabels
     }
 
-    func timeString(_ date: Date) -> String { timeFormatter.string(from: date) }
+    func timeString(_ date: Date) -> String {
+        refreshIfNeeded()
+        return timeFormatter.string(from: date)
+    }
 
     /// The widest start time this locale prints (e.g. "22:58" or "10:58 PM"), measured once.
     private func measureTimeWidth(_ text: TextCache) {
@@ -123,7 +138,24 @@ final class TimelineData {
     private func refreshIfNeeded() {
         let range = max(0, min(prefs.hourStart, 23))...max(1, min(prefs.hourEnd, 24))
         let validRange = range.lowerBound < range.upperBound ? range : 0...24
-        guard calendars.revision != revision || validRange != hours || prefs.hiddenCalendars != hidden else { return }
+        let weekStart = model.firstWeekday
+        if weekStart != firstWeekday {
+            // Week starts and week numbers are in the cached headers.
+            firstWeekday = weekStart
+            weekCalendar.firstWeekday = weekStart
+            headers.removeAll(keepingCapacity: true)
+        }
+        let format = prefs.timeFormat
+        let formatChanged = format != timeFormat
+        if formatChanged {
+            // Event times (in the cached day contents), hour labels and the time column's width.
+            timeFormat = format
+            timeFormatter = format.formatter(calendar: indexer.calendar)
+            hourLabels = [:]
+            timeWidth = 0
+        }
+        guard formatChanged || calendars.revision != revision || validRange != hours || prefs.hiddenCalendars != hidden
+        else { return }
         revision = calendars.revision
         hours = validRange
         hidden = prefs.hiddenCalendars
@@ -160,7 +192,7 @@ final class TimelineData {
         if let hit = headers[day] { return hit }
         let cal = indexer.calendar
         let date = indexer.startOfDay(day)
-        let c = cal.dateComponents([.weekday, .day, .month, .weekOfYear], from: date)
+        let c = cal.dateComponents([.weekday, .day, .month], from: date)
         let weekday = c.weekday ?? 1
         let h = DayHeader(
             weekdayLetter: cal.veryShortWeekdaySymbols[weekday - 1],
@@ -169,8 +201,8 @@ final class TimelineData {
             date: String(c.day ?? 1),
             dayOfMonth: c.day ?? 1,
             isWeekend: cal.isDateInWeekend(date),
-            isFirstWeekday: weekday == cal.firstWeekday,
-            weekOfYear: c.weekOfYear ?? 1)
+            isFirstWeekday: weekday == firstWeekday,
+            weekOfYear: weekCalendar.component(.weekOfYear, from: date))
         if headers.count > 4000 { headers.removeAll(keepingCapacity: true) }
         headers[day] = h
         return h

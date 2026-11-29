@@ -8,9 +8,7 @@ struct CalendarsPane: View {
         Form {
             if env.store.calendars.isEmpty {
                 Section {
-                    Text(env.store.access == .granted
-                         ? "No calendars yet. Add an account in System Settings → Internet Accounts."
-                         : "CalSlide can't see your calendars yet. Allow access in the main window.")
+                    Text(Self.emptyMessage(env.store.access))
                         .foregroundStyle(.secondary)
                 }
             } else {
@@ -23,5 +21,13 @@ struct CalendarsPane: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    static func emptyMessage(_ access: CalendarAccess) -> String {
+        switch access {
+        case .granted: String(localized: "No calendars yet. Add an account in System Settings → Internet Accounts.")
+        case .denied: String(localized: "CalSlide can't see your calendars. Turn on calendar access in System Settings → Privacy & Security → Calendars.")
+        case .notDetermined: String(localized: "CalSlide can't see your calendars yet. Allow access in the main window.")
+        }
     }
 }

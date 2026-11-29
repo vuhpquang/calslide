@@ -56,6 +56,9 @@ enum CalSlideSettings {
             SettingsKit.SettingsPane(id: "general", title: String(localized: "General"), systemImage: "gearshape") {
                 GeneralPane(env: env)
             },
+            SettingsKit.SettingsPane(id: "appearance", title: String(localized: "Appearance"), systemImage: "paintpalette") {
+                AppearancePane(env: env)
+            },
             SettingsKit.SettingsPane(id: "calendars", title: String(localized: "Calendars"), systemImage: "calendar") {
                 CalendarsPane(env: env)
             },
@@ -81,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        ZoomInAlternate.install(menu: .shared)
         Updater.shared.startAutomaticChecks()
         WhatsNewTracker.shared.evaluateLaunch()
         if WhatsNewTracker.shared.pendingVersion != nil { Shell.showWhatsNew() }

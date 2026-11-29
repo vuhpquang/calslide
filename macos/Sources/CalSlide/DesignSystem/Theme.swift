@@ -6,9 +6,33 @@ import SwiftUI
 enum Theme {
     // MARK: Colours (resolve per appearance)
 
-    static let accent = dynamic(light: 0x0F7C74, dark: 0x3CC4B4)
-    static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x06201D)
-    static let accentSoft = dynamic(light: 0xDCEFEC, dark: 0x173A36)
+    /// The owner's accent (`AccentChoice`, teal by default: `#0F7C74` / `#3CC4B4`). These resolve the current
+    /// choice whenever they are resolved, so a canvas that caches its palette re-resolves when the choice
+    /// changes (its cache is keyed on appearance and accent).
+    static let accent = NSColor(name: "calslide.accent") { appearance in
+        let c = AccentState.shared.resolved
+        return isDark(appearance) ? c.accent.dark : c.accent.light
+    }
+    static let onAccent = NSColor(name: "calslide.onAccent") { appearance in
+        let c = AccentState.shared.resolved
+        return isDark(appearance) ? c.onAccent.dark : c.onAccent.light
+    }
+    static let accentSoft = NSColor(name: "calslide.accentSoft") { appearance in
+        let c = AccentState.shared.resolved
+        return isDark(appearance) ? c.soft.dark : c.soft.light
+    }
+    /// The accent wash a custom or system accent derives `accentSoft` from (teal's pair is hand-picked).
+    static func accentSoftAlpha(dark: Bool) -> CGFloat { dark ? 0.2 : 0.14 }
+    /// Today's background: the accent at this alpha over the canvas (pre-composited, opaque).
+    static func todayWashAlpha(dark: Bool) -> CGFloat { dark ? 0.14 : 0.07 }
+
+    /// Makes `choice` the accent every token above resolves to (Prefs calls it when `calslide.accent` loads
+    /// or changes).
+    static func setAccent(_ choice: AccentChoice) {
+        AccentState.shared.set(choice)
+    }
+
+    static var accentChoice: AccentChoice { AccentState.shared.choice }
     /// The now line and the overlap dot.
     static let now = dynamic(light: 0xE5484D, dark: 0xFF6B6F)
     /// Saturday/Sunday column wash.
@@ -73,6 +97,14 @@ enum Theme {
         static let eventStripe: CGFloat = 3
         static let overlapDot: CGFloat = 3
         static let spanOutlineWidth: CGFloat = 1.5
+        /// Today's border around its column (Timeline) or tile (Tiles); drawn on columns at least
+        /// `Header.compactMin` wide (narrower ones mark today in the header only).
+        static let todayBorder: CGFloat = 1.5
+        /// The hour-range handles in the hour gutter (time slots on): a capsule this size…
+        static let hourHandle = CGSize(width: 28, height: 6)
+        /// …shown while the pointer is within this many points of the canvas's (Tiles: the open tile's)
+        /// leading edge, over the hour range.
+        static let hourGutter: CGFloat = 44
         static let nowLine: CGFloat = 2
         static let nowDot: CGFloat = 4
         static let gridLine: CGFloat = 1
@@ -89,6 +121,9 @@ enum Theme {
         /// Events listed in a hover card before "N more".
         static let hoverCardMaxEvents = 9
         static let calendarSwatch: CGFloat = 8
+        /// Settings → Appearance: an accent swatch, and the dot marking the chosen one.
+        static let accentSwatch: CGFloat = 18
+        static let accentSwatchDot: CGFloat = 6
         /// The column the access states (no access yet, denied, no calendars) are written in.
         static let statePanel: CGFloat = 380
         static let windowDefault = CGSize(width: 1180, height: 720)
@@ -239,6 +274,9 @@ enum Theme {
 
     // MARK: Helpers
 
+    /// The handle's grab area reaches this far beyond the capsule, so a 6 pt capsule is easy to catch.
+    static let hourHandleSlop = CGSize(width: Space.xs, height: Space.s)
+
     private static func dynamic(light: UInt32, dark: UInt32) -> NSColor {
         NSColor(name: nil) { appearance in isDark(appearance) ? rgb(dark) : rgb(light) }
     }
@@ -255,6 +293,37 @@ enum Theme {
     }
 }
 
-extension Color {
-    static let calSlideAccent = Color(nsColor: Theme.accent)
+/// The current accent, readable from any thread (dynamic colours resolve wherever AppKit draws).
+final class AccentState: @unchecked Sendable {
+    static let shared = AccentState()
+
+    struct Resolved {
+        let accent: (light: NSColor, dark: NSColor)
+        let onAccent: (light: NSColor, dark: NSColor)
+        let soft: (light: NSColor, dark: NSColor)
+
+        init(_ choice: AccentChoice) {
+            accent = choice.colors()
+            onAccent = choice.onAccent()
+            soft = choice.soft()
+        }
+    }
+
+    private let lock = NSLock()
+    private var current: (choice: AccentChoice, resolved: Resolved) = (.teal, Resolved(.teal))
+
+    var choice: AccentChoice { lock.withLock { current.choice } }
+    var resolved: Resolved { lock.withLock { current.resolved } }
+
+    /// Resolving happens here, once per change, not each time a colour resolves.
+    func set(_ choice: AccentChoice) {
+        let resolved = Resolved(choice)
+        lock.withLock { current = (choice, resolved) }
+    }
+
+    /// `system` follows the system accent: re-resolve it when the user changes it in System Settings.
+    func refreshSystem() {
+        let choice = self.choice
+        if choice == .system { set(choice) }
+    }
 }

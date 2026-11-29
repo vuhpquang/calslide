@@ -9,7 +9,7 @@ dials:
   motion: 6                # the slide is the product: days glide open; everything else is still
   density: 6               # a month of days with their events at once, an agenda only in the open day
 fonts: system
-accent: "#0F7C74 / #3CC4B4"
+accent: "#0F7C74 / #3CC4B4"   # default; the owner may pick another (AccentChoice)
 ---
 
 # CalSlide design
@@ -27,7 +27,9 @@ pointer over a day and it glides open while its neighbours make room. The open d
 **agenda card** with time, title and place. With time slots on, events sit at their hour instead.
 
 The colour comes from the user's calendars. CalSlide's own colour is **teal** (`#0F7C74` light,
-`#3CC4B4` dark), used only for today, the visible span outline and the selected toggles.
+`#3CC4B4` dark) by default, used only for today, the visible span outline, the hour handles and the selected
+toggles. The owner can pick another accent in Settings → Appearance (a preset, a custom colour or the
+system accent); everything that uses the accent follows it at once.
 
 Load-bearing ideas:
 
@@ -54,9 +56,10 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 
 | Role | Token | Light | Dark |
 |---|---|---|---|
-| Accent (today, span outline, selection) | `Theme.accent` | `#0F7C74` | `#3CC4B4` |
+| Accent (today, span outline, hour handles, selection) | `Theme.accent` (teal default) | `#0F7C74` | `#3CC4B4` |
 | Text on accent | `Theme.onAccent` | `#FFFFFF` | `#06201D` |
 | Accent wash | `Theme.accentSoft` | `#DCEFEC` | `#173A36` |
+| Today's background | accent at `Theme.todayWashAlpha` over the canvas (pre-composited, opaque) | 7 % | 14 % |
 | Now line, overlap dot | `Theme.now` | `#E5484D` | `#FF6B6F` |
 | Weekend column tint | `Theme.weekend` | black 2.5 % | white 3 % |
 | Event fill | `Theme.eventFill(color)` | calendar colour at 18 % | calendar colour at 34 % |
@@ -65,13 +68,32 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Lines | `NSColor.separatorColor` | system | system |
 | Open-day card | `NSColor.controlBackgroundColor` + separator stroke | system | system |
 
+The accent tokens resolve the current `AccentChoice` (`DesignSystem/AccentChoice.swift`, stored as
+`calslide.accent`). Presets, light / dark (text on accent is white in light, a near-black of the hue in dark):
+
+| Preset | Light | Dark |
+|---|---|---|
+| teal (default) | `#0F7C74` | `#3CC4B4` |
+| blue | `#1D63C4` | `#5AA2FF` |
+| indigo | `#4B45C2` | `#9590FF` |
+| orange | `#B04A0A` | `#FF9A4D` |
+| pink | `#B82C66` | `#FF7AAE` |
+| graphite | `#5B636D` | `#A7AFB9` |
+
+Every preset has ≥ 3:1 on its canvas (white / `#1E1E1E`) and ≥ 4.5:1 for the date on its badge
+(`AccentChoiceTests`). A **custom** colour is used as picked in light (darkened in lightness only if it is
+under 3:1 on white) and raised in lightness for dark until it reaches 3:1 on `#1E1E1E`; text on it is
+white or near-black, whichever reads better; its wash (`accentSoft`) is the accent at
+`Theme.accentSoftAlpha` (14 % / 20 %) over the canvas. **System** uses `controlAccentColor` and follows
+System Settings. Canvas palettes are cached per (appearance, accent).
+
 | Spacing `Theme.Space` | xxs 2 · xs 4 · s 8 · m 12 · l 16 · xl 24 |
 |---|---|
 
 | Radius `Theme.Radius` | event 5 · allDay 4 · card 10 · todayBadge 7 · spanOutline 4 · compactBadge 5 · swatch 2.5 · slotTick 2 · hourLabel 3 |
 |---|---|
 
-| Size `Theme.Size` | overview 46 · header 50 · toolbar 52 · allDayRow 17 (max 3 rows) · allDayBar 15 · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 · eventStripe 3 · overlapDot 3 · nowLine 2 · nowDot 4 · contentInset 6 · cardInset 2 × 4 · hoverCard 260 · detailPopover 320 · calendarSwatch 8 · statePanel 380 (access-state column) |
+| Size `Theme.Size` | overview 46 · header 50 · toolbar 52 · allDayRow 17 (max 3 rows) · allDayBar 15 · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 · eventStripe 3 · overlapDot 3 · nowLine 2 · nowDot 4 · contentInset 6 · cardInset 2 × 4 · hoverCard 260 · detailPopover 320 · calendarSwatch 8 · statePanel 380 (access-state column) · todayBorder 1.5 · hourHandle 28 × 6 (grab slop `Theme.hourHandleSlop` 4 × 8) · hourGutter 44 · accentSwatch 18 (dot 6) |
 |---|---|
 
 Canvas layout groups (all in `Theme.swift`; positions are on the 2/4/8 scale where the type allows):
@@ -103,13 +125,22 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
 - **Year overview band:**
   - one bar per day, accent at 35–75 % opacity by busy hours (8 h = full)
   - all-day mark: a 2 pt line under the day in the colour of its first all-day event
-  - month ticks and labels, and a now tick
+  - month ticks and labels, and today's tick in the accent
   - span outline: accent 1.5 pt, rounded 4
   - click or drag centres the span there
 - **Day header:**
   - weekday, plus the month when wide
   - date number
-  - today = the number on an accent badge
+  - today = the number on an accent badge (with the badge off: the number in the accent, `.title3` semibold;
+    the compact tier's caption date likewise)
+- **Today's highlight** (Settings → Appearance → Today, each part on by default and combinable):
+  - **Border:** a `todayBorder` 1.5 pt accent stroke on the card's outline of today's column (inset
+    `cardInset`, radius `card`) — in Tiles, of today's tile. Above the weekend wash, below events; when today
+    is the open day it takes the place of the card's separator stroke. Columns narrower than
+    `Header.compactMin` (15 pt) get no border (their header marks today).
+  - **Background:** today's column/tile in the accent at `todayWashAlpha` (7 % / 14 %), composited over the
+    canvas (or the weekend wash) into one opaque colour, under the card and the events. None at year zoom.
+  - **Date badge:** the accent badge above. With all three off, today is only its date in the accent.
 - **All-day row:** bars spanning their days in the tinted calendar colour, at most 3 rows.
 - **Density bar (year zoom):** one bar per day in the accent at 35–75 % by busy hours (as in the band),
   hanging from the top of the event area, 96 pt at 8 h. With time slots on, the busy spans sit at their
@@ -121,6 +152,14 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   - narrower: coloured ticks
   - "+N more" when the column is full
 - **Timed event block (time slots on):** the same style, placed by hour, with lanes for overlaps.
+- **Hour handles (time slots on):** two accent capsules (`hourHandle` 28 × 6, fully rounded) at the first
+  and last hour of the range, `Space.xs` in from the leading edge of the hour gutter (the canvas's first
+  `hourGutter` 44 pt; in Tiles the open tile's), each with its hour beside it on the hour-label backdrop
+  (`.caption2` semibold in the accent). Shown only while the pointer is in the gutter or a handle is being
+  dragged — no fade. Over a handle the cursor is `resizeUpDown` and the tooltip says "Drag to change the
+  first hour" / "…last hour". Dragging moves that end in whole hours (0…24, at least 4 h; y maps through
+  the range the drag started with) and redraws live; double-click resets to 0–24. The same values as
+  Settings → General → Time slots; the keyboard way is View → Hour Range.
 - **Overlap dot:** 3 pt radius `Theme.now` at the top-right of an event that overlaps another.
 - **Open-day agenda card:** the open column is drawn as a card (control background, separator stroke,
   radius `card`). Its stacked rows grow to `agendaRow` and show the location on a second line.
@@ -149,17 +188,31 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   centred in the canvas, a `.title` SF Symbol (`calendar`, `calendar.badge.exclamationmark` when
   denied), a `.title3` semibold line, a secondary explanation and one prominent button.
 - **View menu:** Timeline ⌘1, Tiles ⌘2 (checkmarked), Switch to Click/Slide ⌘⇧I, Time Slots ⌘⇧T
-  (checkmarked), Zoom In ⌘+, Zoom Out ⌘−, Today ⌘T, Calendar Sidebar ⌘⌥S (checkmarked; a fixed title,
+  (checkmarked), Hour Range ▸ (Earlier Start ⌥↑, Later Start ⌥↓, Earlier End ⌥⇧↑, Later End ⌥⇧↓, Reset to
+  Whole Day; each disabled at its limit), Zoom In ⌘+ (⌘= works too, without a second item: a key monitor
+  on the main window), Zoom Out ⌘−, Today ⌘T, Calendar Sidebar ⌘⌥S (checkmarked; a fixed title,
   because macOS 26 keeps a hidden ⌥⌘S "Toggle Sidebar" and a renamed SwiftUI item loses the shortcut).
-- **app-shell:** About window, Settings shell (General, Calendars, Updates, About), updater, What's New.
+- **app-shell:** About window, Settings shell (General, Appearance, Calendars, Updates, About), updater,
+  What's New. The About and Settings links take the accent.
+- **Settings → General:** Interaction (segmented), then On launch, show (This month / Where I left off),
+  First day of week (System (…) / Monday / Sunday / Saturday — feeds the Tiles grid, week starts and week
+  numbers), Time format (System / 12-hour / 24-hour — every time label: events, hour guides, handles,
+  popovers, the From/To pickers), Show week numbers; then Time slots From / To.
+- **Settings → Appearance:** Accent colour — a row of round preset swatches (18 pt, separator ring, the
+  chosen one carries a 6 pt dot in the text-on-accent colour; plain buttons with the name as tooltip and
+  accessibility label), a divider, the System accent swatch; then a stock `ColorPicker` "Custom colour"
+  (no opacity). Today: Border, Background, Date badge toggles. Then Shade weekends and Show year overview.
+  Stock grouped form, nothing restyled.
 
 ## 6. Layout and density
 
 - **Window:** default 1180 × 720, minimum 720 × 480.
-- **Vertical order:** toolbar, overview band (46), day header (50), all-day rows (0–3 × 17), events.
+- **Vertical order:** toolbar, overview band (46; hidden when Settings → Appearance turns it off), day
+  header (50), all-day rows (0–3 × 17), events.
 - **Columns:** fill the width (`ColumnLayout`). The open day targets 250 pt and the falloff is
   σ = 0.9 days in Slide. Click opens only the clicked day.
-- **Defaults:** a month is visible. Zoom runs 7…366 days.
+- **Defaults:** a month is visible (or, by default, wherever the window was at quit: Settings → General →
+  On launch). Zoom runs 7…366 days.
 - **Sidebar:** hidden by default (⌘⌥S), standard width.
 - **Density 6:** the month view shows every event as at least a tick. The agenda card is the only
   place with two-line rows.
@@ -185,6 +238,8 @@ the canvas.
 - **No access yet:** "See all your calendars in one strip", what CalSlide reads (and that it never
   changes anything), "Allow access".
 - **Denied:** "CalSlide can't see your calendars", where to turn it on, "Open Privacy Settings".
+  Settings → Calendars says "CalSlide can't see your calendars. Turn on calendar access in System Settings →
+  Privacy & Security → Calendars." (before access is asked: "… Allow access in the main window.")
 - **No calendars:** "No calendars yet", plus how to add accounts in System Settings → Internet
   Accounts, "Open Internet Accounts".
 - **Empty day:** an empty column. The hover card says "No events".
@@ -212,9 +267,12 @@ swift build
 CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 # → /tmp/calslide-shots/<state>-{light,dark}.png:
 #   timeline-month-stacked, timeline-month-slots, timeline-slide-open, timeline-click-card,
-#   timeline-week, timeline-year, tiles, tiles-slide, tiles-slots, detail-popover, hover-card,
+#   timeline-week, timeline-year, tiles, tiles-slide, tiles-slots, today-styles (border + background +
+#   badge, two weeks), today-no-badge, accent-orange (slide open), hour-handles (time slots 8–20, handles
+#   shown), hour-handles-tiles, detail-popover, hover-card,
 #   window, window-sidebar, access-request, access-denied, no-calendars,
-#   settings-{general,calendars,updates,about}; plus menus.txt (the View menu in three states)
+#   settings-{general,appearance,calendars,updates,about}; plus menus.txt (the View menu, submenus included,
+#   in three states)
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```
 
@@ -239,3 +297,11 @@ for the terminal; they render as inactive windows (greyed toolbar, untinted cont
   card's content is rendered on its own as `hover-card`.
 - At month zoom (≈38 pt columns) the stacked days show coloured ticks, as in the prototype; titles appear
   as a day slides open.
+- Task 9b renders (today styles, no badge, orange accent, hour handles in Timeline and Tiles, Settings →
+  Appearance and General) were checked light + dark on 2026-11-29. The handles' hover, drag, double-click,
+  cursor and tooltip, the live re-tint of the toolbar, the custom colour panel and the system accent
+  following System Settings can only be tried in the running app (preview install).
+- The System accent swatch shows the system accent's current colour, so with the default blue it looks
+  like the Blue preset; the divider before it and its tooltip tell them apart.
+- Settings → General's From/To pickers still allow a range down to 1 h (as before); the handles and the
+  Hour Range menu keep at least 4 h and grow a shorter range to 4 h when they move it.

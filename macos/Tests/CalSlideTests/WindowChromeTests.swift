@@ -59,6 +59,37 @@ final class WindowChromeTests: XCTestCase {
         XCTAssertFalse(menu(view: .tiles).canZoomOut)
     }
 
+    func testCommandEqualsIsTheHiddenZoomInAlternate() {
+        XCTAssertTrue(ZoomInAlternate.matches(characters: "=", modifiers: [.command]))
+        XCTAssertFalse(ZoomInAlternate.matches(characters: "=", modifiers: []), "plain = is the canvas's own key")
+        XCTAssertFalse(ZoomInAlternate.matches(characters: "=", modifiers: [.command, .option]))
+        XCTAssertFalse(ZoomInAlternate.matches(characters: "+", modifiers: [.command, .shift]), "⌘+ is the menu item")
+        XCTAssertFalse(ZoomInAlternate.matches(characters: "-", modifiers: [.command]))
+    }
+
+    func testHourRangeItemsStopAtTheirLimits() {
+        var state = menu()
+        state.hours = .all
+        XCTAssertFalse(state.canNudge(.start, by: -1))
+        XCTAssertTrue(state.canNudge(.start, by: 1))
+        XCTAssertFalse(state.canNudge(.end, by: 1))
+        XCTAssertFalse(state.canResetHours)
+        state.hours = HourRange(start: 8, end: 12)
+        XCTAssertFalse(state.canNudge(.start, by: 1), "4 h at least")
+        XCTAssertFalse(state.canNudge(.end, by: -1))
+        XCTAssertTrue(state.canResetHours)
+        state.canvasShown = false
+        XCTAssertFalse(state.canNudge(.start, by: -1))
+        XCTAssertFalse(state.canResetHours)
+    }
+
+    func testCalendarsPaneSaysWhereToTurnAccessOn() {
+        XCTAssertTrue(CalendarsPane.emptyMessage(.denied)
+            .contains("Turn on calendar access in System Settings → Privacy & Security → Calendars"))
+        XCTAssertTrue(CalendarsPane.emptyMessage(.notDetermined).contains("Allow access in the main window"))
+        XCTAssertTrue(CalendarsPane.emptyMessage(.granted).contains("Internet Accounts"))
+    }
+
     func testMenuTitlesFollowTheState() {
         XCTAssertEqual(menu(interaction: .slide).interactionToggleTitle, "Switch to Click")
         XCTAssertEqual(menu(interaction: .click).interactionToggleTitle, "Switch to Slide")

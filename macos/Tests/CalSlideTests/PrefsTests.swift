@@ -30,6 +30,98 @@ final class PrefsTests: XCTestCase {
         XCTAssertEqual(prefs.hourEnd, 24)
         XCTAssertFalse(prefs.weekNumbers)
         XCTAssertFalse(prefs.sidebarVisible, "DESIGN.md: sidebar hidden by default")
+        // Owner additions (spec goals 14–17).
+        XCTAssertTrue(prefs.todayBorder)
+        XCTAssertTrue(prefs.todayBackground)
+        XCTAssertTrue(prefs.todayBadge)
+        XCTAssertEqual(prefs.accent, "teal")
+        XCTAssertEqual(prefs.firstWeekday, 0, "0 = the system's first day of the week")
+        XCTAssertEqual(prefs.timeFormat, .system)
+        XCTAssertTrue(prefs.shadeWeekends)
+        XCTAssertTrue(prefs.showOverview)
+        XCTAssertEqual(prefs.launchShows, .lastPlace)
+    }
+
+    func testRoundTripOwnerAdditions() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        prefs.todayBorder = false
+        prefs.todayBackground = false
+        prefs.todayBadge = false
+        prefs.accent = "custom:#1E90FF"
+        prefs.firstWeekday = 2
+        prefs.timeFormat = .h24
+        prefs.shadeWeekends = false
+        prefs.showOverview = false
+        prefs.launchShows = .thisMonth
+
+        for key in ["calslide.today.border", "calslide.today.background", "calslide.today.badge", "calslide.accent",
+                    "calslide.firstWeekday", "calslide.timeFormat", "calslide.shadeWeekends",
+                    "calslide.showOverview", "calslide.launchShows"] {
+            XCTAssertNotNil(defaults.object(forKey: key), key)
+        }
+        XCTAssertEqual(defaults.string(forKey: "calslide.accent"), "custom:#1E90FF")
+        XCTAssertEqual(defaults.string(forKey: "calslide.timeFormat"), "h24")
+        XCTAssertEqual(defaults.string(forKey: "calslide.launchShows"), "thisMonth")
+        XCTAssertEqual(defaults.integer(forKey: "calslide.firstWeekday"), 2)
+
+        let again = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertFalse(again.todayBorder)
+        XCTAssertFalse(again.todayBackground)
+        XCTAssertFalse(again.todayBadge)
+        XCTAssertEqual(again.accent, "custom:#1E90FF")
+        XCTAssertEqual(again.firstWeekday, 2)
+        XCTAssertEqual(again.timeFormat, .h24)
+        XCTAssertFalse(again.shadeWeekends)
+        XCTAssertFalse(again.showOverview)
+        XCTAssertEqual(again.launchShows, .thisMonth)
+        Theme.setAccent(.teal)
+    }
+
+    func testUnknownStoredValuesFallBackToDefaults() {
+        defaults.set("plaid", forKey: "calslide.timeFormat")
+        defaults.set("tomorrow", forKey: "calslide.launchShows")
+        defaults.set(5, forKey: "calslide.firstWeekday")  // Thursday isn't offered
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertEqual(prefs.timeFormat, .system)
+        XCTAssertEqual(prefs.launchShows, .lastPlace)
+        XCTAssertEqual(prefs.firstWeekday, 0)
+    }
+
+    func testLaunchShowsThisMonthIgnoresTheSavedSpan() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let indexer = DayIndexer(calendar: cal)
+        let today = cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 10))!
+        let dec1 = indexer.index(of: cal.date(from: DateComponents(year: 2026, month: 12, day: 1))!)
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        prefs.span = TimeSpan(start: 10, dayCount: 7)
+        prefs.launchShows = .thisMonth
+        XCTAssertEqual(prefs.initialSpan(indexer: indexer, today: today), TimeSpan(start: Double(dec1), dayCount: 31))
+        prefs.launchShows = .lastPlace
+        XCTAssertEqual(prefs.initialSpan(indexer: indexer, today: today), TimeSpan(start: 10, dayCount: 7))
+    }
+
+    func testFirstWeekdayFollowsTheSystemUntilChosen() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertEqual(prefs.effectiveFirstWeekday(system: 2), 2)
+        prefs.firstWeekday = 1
+        XCTAssertEqual(prefs.effectiveFirstWeekday(system: 2), 1)
+        prefs.firstWeekday = 7
+        XCTAssertEqual(prefs.effectiveFirstWeekday(system: 1), 7)
+    }
+
+    func testTimeFormatFormatsHours() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        cal.locale = Locale(identifier: "en_US")
+        let date = cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 14, minute: 5))!
+        XCTAssertEqual(TimeFormat.h24.formatter(calendar: cal).string(from: date), "14:05")
+        let twelve = TimeFormat.h12.formatter(calendar: cal).string(from: date)
+        XCTAssertTrue(twelve.hasPrefix("2:05"), twelve)
+        XCTAssertTrue(twelve.hasSuffix("PM"), twelve)
+        cal.locale = Locale(identifier: "en_GB")
+        XCTAssertTrue(TimeFormat.h12.formatter(calendar: cal).string(from: date).hasPrefix("2:05"))
+        XCTAssertEqual(HourLabel.text(14, format: .h24, calendar: cal), "14:00")
     }
 
     func testRoundTripAllKeys() {

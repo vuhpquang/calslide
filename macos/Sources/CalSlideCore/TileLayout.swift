@@ -3,7 +3,7 @@ import Foundation
 
 public struct MonthGrid: Equatable, Sendable {
     public let month: DateComponents
-    /// 4–6 rows × 7 day indices, starting on the calendar's first weekday.
+    /// 4–6 rows × 7 day indices, starting on the first weekday it was made with.
     public let weeks: [[Int]]
     /// Day indices that belong to `month`.
     public let monthDays: ClosedRange<Int>
@@ -21,12 +21,15 @@ public struct MonthGrid: Equatable, Sendable {
         return (row, col)
     }
 
-    public static func make(containing day: Int, indexer: DayIndexer) -> MonthGrid {
+    /// The month containing `day`. `firstWeekday` (1 = Sunday … 7 = Saturday) overrides the calendar's
+    /// (Settings → General → First day of week); nil keeps the calendar's.
+    public static func make(containing day: Int, indexer: DayIndexer, firstWeekday: Int? = nil) -> MonthGrid {
         let span = TimeSpan.month(containing: day, indexer: indexer)
         let first = Int(span.start)
         let count = Int(span.dayCount)
         let c = indexer.components(first)
-        let offset = ((c.weekday ?? indexer.firstWeekday) - indexer.firstWeekday + 7) % 7
+        let weekStart = firstWeekday.flatMap { (1...7).contains($0) ? $0 : nil } ?? indexer.firstWeekday
+        let offset = ((c.weekday ?? weekStart) - weekStart + 7) % 7
         let rows = (offset + count + 6) / 7
         let origin = first - offset
         let weeks = (0..<rows).map { r in (0..<7).map { origin + r * 7 + $0 } }

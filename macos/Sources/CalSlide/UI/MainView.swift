@@ -33,7 +33,7 @@ struct MainView: View {
                 if content == .canvas { HeaderToggles(env: env) }
             }
         }
-        .tint(Color(nsColor: Theme.accent))
+        .tint(prefs.accentChoice.color)  // a new Color per choice, so the toolbar re-tints at once
         .background(WindowFrameAutosave(name: frameAutosaveName))
     }
 }

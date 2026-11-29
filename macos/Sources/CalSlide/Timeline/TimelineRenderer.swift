@@ -67,6 +67,45 @@ struct AllDayItem: Sendable {
     let row: Int
 }
 
+/// Today's highlight parts (Settings → Appearance). With all off, today is only its date in the accent.
+struct TodayStyle: Equatable, Sendable {
+    var border = true
+    var background = true
+    var badge = true
+}
+
+/// Where the last frame put the hour range, for the handles' hover, hit and drag (canvas coordinates).
+struct HourArea: Equatable, Sendable {
+    /// x of the gutter's leading edge (the canvas, or in Tiles the open tile).
+    let minX: CGFloat
+    /// y of the range's first and last hour.
+    let top: CGFloat
+    let bottom: CGFloat
+
+    /// The pointer is over the gutter: the handles show.
+    func gutterContains(_ p: CGPoint) -> Bool {
+        let slop = Theme.hourHandleSlop.height + Theme.Size.hourHandle.height / 2
+        return p.x >= minX && p.x < minX + Theme.Size.hourGutter && p.y >= top - slop && p.y <= bottom + slop
+    }
+
+    /// The capsule of `which`, centred on its hour line.
+    func handleRect(_ which: HourHandle) -> CGRect {
+        let size = Theme.Size.hourHandle
+        let y = which == .start ? top : bottom
+        return CGRect(x: minX + Theme.Space.xs, y: y - size.height / 2, width: size.width, height: size.height)
+    }
+
+    /// The handle under `p` (its capsule plus `Theme.hourHandleSlop`).
+    func handle(at p: CGPoint) -> HourHandle? {
+        let slop = Theme.hourHandleSlop
+        for which in [HourHandle.start, .end]
+        where handleRect(which).insetBy(dx: -slop.width, dy: -slop.height).contains(p) {
+            return which
+        }
+        return nil
+    }
+}
+
 struct TimelineFrame {
     var size: CGSize
     var columns: [Column]
@@ -86,27 +125,38 @@ struct TimelineFrame {
     var timeWidth: CGFloat
     /// Hour guide labels in the locale's time format, by hour.
     var hourLabels: [Int: String]
+    var todayStyle = TodayStyle()
+    var shadeWeekends = true
+    /// Set by the canvas: the pointer is in the hour gutter or a handle is being dragged (time slots on).
+    var showHourHandles = false
 }
 
 // MARK: Palette (resolved once per appearance)
 
 struct TimelinePalette {
     let isDark: Bool
-    /// `weekend` is the wash already composited over `canvas` (opaque).
+    /// `weekend` is the wash already composited over `canvas` (opaque); `todayWash` is today's background over
+    /// `canvas`, `todayWashWeekend` over `weekend` (opaque too).
     let canvas, card, separator, label, secondary, tertiary, accent, onAccent, now, weekend: CGColor
+    let todayWash, todayWashWeekend: CGColor
 
     /// Resolves the tokens under `appearance` (dynamic colours need the drawing appearance set).
     @MainActor
     static func resolve(for appearance: NSAppearance) -> TimelinePalette {
         var palette: TimelinePalette?
         appearance.performAsCurrentDrawingAppearance {
+            let dark = Theme.isDark(appearance)
+            let canvas = Theme.canvas.cgColor
+            let accent = Theme.accent.cgColor
+            let weekend = over(Theme.weekend.cgColor, canvas)
+            let wash = accent.copy(alpha: Theme.todayWashAlpha(dark: dark)) ?? accent
             palette = TimelinePalette(
-                isDark: Theme.isDark(appearance),
-                canvas: Theme.canvas.cgColor, card: Theme.card.cgColor, separator: NSColor.separatorColor.cgColor,
+                isDark: dark,
+                canvas: canvas, card: Theme.card.cgColor, separator: NSColor.separatorColor.cgColor,
                 label: NSColor.labelColor.cgColor, secondary: NSColor.secondaryLabelColor.cgColor,
-                tertiary: NSColor.tertiaryLabelColor.cgColor, accent: Theme.accent.cgColor,
+                tertiary: NSColor.tertiaryLabelColor.cgColor, accent: accent,
                 onAccent: Theme.onAccent.cgColor, now: Theme.now.cgColor,
-                weekend: over(Theme.weekend.cgColor, Theme.canvas.cgColor))
+                weekend: weekend, todayWash: over(wash, canvas), todayWashWeekend: over(wash, weekend))
         }
         return palette!
     }
@@ -227,6 +277,8 @@ final class TextCache {
 @MainActor
 final class TimelineRenderer {
     let text = TextCache()
+    /// Where the last frame drew the hour range (nil without time slots, or in Tiles without an open tile).
+    var hourArea: HourArea?
 
     /// Draws `frame` into `ctx` (flipped: origin top-left, y down). Returns the event hit regions.
     @discardableResult
@@ -235,6 +287,7 @@ final class TimelineRenderer {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        hourArea = nil
 
         ctx.setFillColor(p.canvas)
         ctx.fill(CGRect(origin: .zero, size: size))
@@ -246,17 +299,30 @@ final class TimelineRenderer {
         let bottom = size.height
 
         // Weekend wash (opaque, pre-composited); none at year zoom, where it would only stripe.
-        ctx.setFillColor(p.weekend)
-        for c in frame.columns where DetailLevel.forColumnWidth(c.width) > .density
-            && frame.headers[c.day]?.isWeekend == true {
+        if frame.shadeWeekends {
+            ctx.setFillColor(p.weekend)
+            for c in frame.columns where DetailLevel.forColumnWidth(c.width) > .density
+                && frame.headers[c.day]?.isWeekend == true {
+                ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
+            }
+        }
+
+        // Today's background (opaque, over the weekend wash when today is a weekend day).
+        let todayColumn = frame.columns.first { $0.day == frame.today }
+        if frame.todayStyle.background, let c = todayColumn, DetailLevel.forColumnWidth(c.width) > .density {
+            let weekend = frame.shadeWeekends && frame.headers[c.day]?.isWeekend == true
+            ctx.setFillColor(weekend ? p.todayWashWeekend : p.todayWash)
             ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
         }
 
         // The open day's agenda card.
+        let inset = Theme.Size.cardInset
+        func cardRect(_ c: Column) -> CGRect {
+            CGRect(x: c.x + inset.width, y: inset.height, width: c.width - 2 * inset.width,
+                   height: size.height - 2 * inset.height)
+        }
         if let cardDay = frame.cardDay, let c = frame.columns.first(where: { $0.day == cardDay }) {
-            let inset = Theme.Size.cardInset
-            drawCard(CGRect(x: c.x + inset.width, y: inset.height, width: c.width - 2 * inset.width,
-                            height: size.height - 2 * inset.height), p, ctx)
+            drawCard(cardRect(c), p, ctx)
         }
 
         // Hour guides (time slots).
@@ -294,6 +360,11 @@ final class TimelineRenderer {
         }
         ctx.strokePath()
 
+        // Today's border, on the card's outline (it takes the card's place when today is open).
+        if frame.todayStyle.border, let c = todayColumn, c.width >= Theme.Header.compactMin {
+            drawTodayBorder(cardRect(c), p, ctx)
+        }
+
         drawHeader(frame, p, ctx)
         ctx.setFillColor(p.separator)
         ctx.fill(CGRect(x: 0, y: header - Theme.Size.gridLine, width: size.width, height: Theme.Size.gridLine))
@@ -317,6 +388,11 @@ final class TimelineRenderer {
 
         if frame.timeSlots {
             drawHourLabels(guideHours, frame, p, ctx, guideY: guideY)
+            let area = HourArea(minX: 0, top: hourY(0), bottom: hourY(1))
+            hourArea = area
+            if frame.showHourHandles {
+                drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, p, ctx)
+            }
             if let f = frame.nowFraction, let c = frame.columns.first(where: { $0.day == frame.today }) {
                 let y = hourY(f)
                 ctx.setFillColor(p.now)
@@ -356,7 +432,8 @@ final class TimelineRenderer {
             if w < H.fullMin && w >= H.compactMin {
                 put(h.weekdayLetter, .weekday, x: x + H.tightInset, baseline: H.weekdayBaseline,
                     maxWidth: w - H.tightInset, p.tertiary, ctx)
-                if isToday {
+                let badged = isToday && frame.todayStyle.badge
+                if badged {
                     let badge = CGRect(x: x + H.tightInset, y: H.compactBadgeTop, width: w - 2 * H.tightInset,
                                        height: H.compactBadgeHeight)
                     ctx.addPath(CGPath(roundedRect: badge, cornerWidth: Theme.Radius.compactBadge,
@@ -366,7 +443,7 @@ final class TimelineRenderer {
                 }
                 let dw = text.width(h.date, .eventTitle)
                 put(h.date, .eventTitle, x: x + max((w - dw) / 2, Theme.Size.gridLine), baseline: H.compactDateBaseline,
-                    maxWidth: w - H.tightInset, isToday ? p.onAccent : p.label, ctx)
+                    maxWidth: w - H.tightInset, todayDateColor(isToday, badged: badged, p, otherwise: p.label), ctx)
                 if h.dayOfMonth == 1 {
                     put(h.monthShort, .smallStrong, x: x + H.tightInset, baseline: H.compactMonthBaseline,
                         maxWidth: H.weekLabelMaxWidth, p.secondary, ctx)
@@ -423,13 +500,14 @@ final class TimelineRenderer {
 
             let dateWidth = text.width(h.date, .date)
             var dateX = x + H.textInset
-            if isToday {
+            let badged = isToday && frame.todayStyle.badge
+            if badged {
                 let badge = drawTodayBadge(at: CGPoint(x: x + Theme.Space.xs, y: H.badgeTop), minSize: H.badge,
                                            dateWidth: dateWidth, maxWidth: w - Theme.Space.s, p, ctx)
                 dateX = badge.midX - dateWidth / 2
             }
             put(h.date, .date, x: dateX, baseline: H.dateBaseline, maxWidth: w - Theme.Space.s,
-                isToday ? p.onAccent : p.label, ctx)
+                todayDateColor(isToday, badged: badged, p, otherwise: p.label), ctx)
         }
     }
 
@@ -621,7 +699,52 @@ final class TimelineRenderer {
         }
     }
 
+    // MARK: Hour handles
+
+    /// The hour range's two handles in the gutter, each with its hour beside it.
+    func drawHourHandles(_ area: HourArea, hours: ClosedRange<Int>, labels: [Int: String], _ p: TimelinePalette,
+                         _ ctx: CGContext) {
+        typealias S = Theme.Slots
+        let backdropColor = p.canvas.copy(alpha: S.labelBackdropAlpha) ?? p.canvas
+        for which in [HourHandle.start, .end] {
+            let rect = area.handleRect(which)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2,
+                               transform: nil))
+            ctx.setFillColor(p.accent)
+            ctx.fillPath()
+            let hour = which == .start ? hours.lowerBound : hours.upperBound
+            guard let label = labels[hour % 24] else { continue }
+            let lw = text.width(label, .smallStrong)
+            let backdrop = CGRect(x: rect.maxX + Theme.Space.xxs, y: rect.midY - S.labelHeight / 2,
+                                  width: lw + 2 * S.labelPadding, height: S.labelHeight)
+            ctx.setFillColor(backdropColor)
+            ctx.addPath(CGPath(roundedRect: backdrop, cornerWidth: Theme.Radius.hourLabel,
+                               cornerHeight: Theme.Radius.hourLabel, transform: nil))
+            ctx.fillPath()
+            put(label, .smallStrong, x: backdrop.minX + S.labelPadding, baseline: centredBaseline(backdrop, .smallStrong),
+                maxWidth: lw + Theme.Size.gridLine, p.accent, ctx)
+        }
+    }
+
     // MARK: Pieces
+
+    /// Today's border: an accent stroke on `rect` (the card's outline), rounded like the card.
+    func drawTodayBorder(_ rect: CGRect, _ p: TimelinePalette, _ ctx: CGContext) {
+        let half = Theme.Size.todayBorder / 2
+        let r = rect.insetBy(dx: half, dy: half)
+        guard r.width > 0, r.height > 0 else { return }
+        let radius = min(Theme.Radius.card, r.width / 2, r.height / 2)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        ctx.setStrokeColor(p.accent)
+        ctx.setLineWidth(Theme.Size.todayBorder)
+        ctx.strokePath()
+    }
+
+    /// Today's date: on-accent over the badge, the accent without it, else `otherwise`.
+    func todayDateColor(_ isToday: Bool, badged: Bool, _ p: TimelinePalette, otherwise: CGColor) -> CGColor {
+        guard isToday else { return otherwise }
+        return badged ? p.onAccent : p.accent
+    }
 
     /// The open day's agenda card (Timeline column or Tiles tile): card background, separator stroke.
     func drawCard(_ rect: CGRect, _ p: TimelinePalette, _ ctx: CGContext) {

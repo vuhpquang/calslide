@@ -13,7 +13,8 @@ final class TilesCanvas: TimelineCanvas {
     }
 
     override func render(in ctx: CGContext) {
-        let frame = data.tilesFrame(size: bounds.size, text: renderer.text)
+        var frame = data.tilesFrame(size: bounds.size, text: renderer.text)
+        frame.showHourHandles = showsHourHandles
         model.hitRegions = renderer.drawTiles(frame, palette: palette, in: ctx)
     }
 

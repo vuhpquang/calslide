@@ -1,5 +1,6 @@
 // App/ViewCommands.swift — the View menu (spec "Menus"): Timeline ⌘1, Tiles ⌘2, Switch to Slide/Click ⌘⇧I,
-// Time Slots ⌘⇧T, Zoom In ⌘+, Zoom Out ⌘−, Today ⌘T, Calendar Sidebar ⌘⌥S. Items carry checkmarks for the
+// Time Slots ⌘⇧T, Hour Range ▸ (Earlier/Later Start ⌥↑/⌥↓, Earlier/Later End ⌥⇧↑/⌥⇧↓, Reset), Zoom In ⌘+
+// (⌘= too, hidden: `ZoomInAlternate`), Zoom Out ⌘−, Today ⌘T, Calendar Sidebar ⌘⌥S. Items carry checkmarks for the
 // current state and are disabled where they don't apply (zoom in Tiles or at its limits, everything while
 // an access state replaces the canvas). The canvas keeps its plain keys (←/→, T, +/−, Esc).
 //
@@ -7,6 +8,7 @@
 // hidden "Toggle Sidebar" ⌥⌘S item of its own, and a SwiftUI item whose title changes is rebuilt without
 // its ⌥⌘S (checked with the snapshot run's menus.txt). The system's ⌃⌘S sidebar group is removed so there
 // is one sidebar item.
+import AppKit
 import CalSlideCore
 import Combine
 import Observation
@@ -21,11 +23,14 @@ struct ViewMenuState: Equatable {
     var dayCount: Double
     /// False while an access state replaces the canvas: nothing to navigate.
     var canvasShown = true
+    /// The time-slot hours (View → Hour Range).
+    var hours = HourRange.all
 
     @MainActor
     init(prefs: Prefs, span: TimeSpan, canvasShown: Bool = true) {
         self.init(view: prefs.view, interaction: prefs.interaction, timeSlots: prefs.timeSlots,
                   sidebarVisible: prefs.sidebarVisible, dayCount: span.dayCount, canvasShown: canvasShown)
+        hours = prefs.hourRange
     }
 
     init(view: ViewMode, interaction: Interaction, timeSlots: Bool, sidebarVisible: Bool, dayCount: Double,
@@ -41,6 +46,10 @@ struct ViewMenuState: Equatable {
     /// Zoom belongs to the Timeline: 7 days to a year.
     var canZoomIn: Bool { canvasShown && view == .timeline && dayCount > TimeSpan.minDays + 1e-6 }
     var canZoomOut: Bool { canvasShown && view == .timeline && dayCount < TimeSpan.maxDays - 1e-6 }
+
+    /// Hour Range items: enabled while the end they move can still move that way.
+    func canNudge(_ which: HourHandle, by hours: Int) -> Bool { canvasShown && self.hours.canNudge(which, by: hours) }
+    var canResetHours: Bool { canvasShown && hours != .all }
 
     var otherInteraction: Interaction { interaction == .slide ? .click : .slide }
     var interactionToggleTitle: String {
@@ -102,6 +111,24 @@ struct ViewCommands: Commands {
             Toggle("Time Slots", isOn: Binding(get: { state.timeSlots }, set: { prefs.timeSlots = $0 }))
                 .keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(!state.canvasShown)
+            Menu("Hour Range") {
+                Button("Earlier Start") { model.nudgeHour(.start, by: -1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.option])
+                    .disabled(!state.canNudge(.start, by: -1))
+                Button("Later Start") { model.nudgeHour(.start, by: 1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.option])
+                    .disabled(!state.canNudge(.start, by: 1))
+                Divider()
+                Button("Earlier End") { model.nudgeHour(.end, by: -1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.option, .shift])
+                    .disabled(!state.canNudge(.end, by: -1))
+                Button("Later End") { model.nudgeHour(.end, by: 1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.option, .shift])
+                    .disabled(!state.canNudge(.end, by: 1))
+                Divider()
+                Button("Reset to Whole Day") { model.resetHourRange() }
+                    .disabled(!state.canResetHours)
+            }
             Divider()
             Button("Zoom In") { model.key(.zoomIn) }
                 .keyboardShortcut("+")
@@ -117,5 +144,28 @@ struct ViewCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .sidebar) {}
+    }
+}
+
+/// ⌘+ needs Shift on a US keyboard, so ⌘= zooms in too, like the system's apps — without a second menu item:
+/// a local key monitor on the main window, active while Zoom In is.
+@MainActor
+enum ZoomInAlternate {
+    private static var monitor: Any?
+
+    static func matches(characters: String?, modifiers: NSEvent.ModifierFlags) -> Bool {
+        let mods = modifiers.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function, .capsLock])
+        return mods == [.command] && characters == "="
+    }
+
+    static func install(menu: ViewMenuModel) {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak menu] event in
+            guard let menu, matches(characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags),
+                  let window = event.window, window === TimelineCanvas.canvasWindow,
+                  menu.state.canZoomIn else { return event }
+            menu.env.timeline.key(.zoomIn)
+            return nil
+        }
     }
 }

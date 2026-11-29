@@ -23,9 +23,18 @@ class TimelineCanvas: NSView {
 
     /// The time of the last mouse-down on the canvas (pairs a mouse-up with the click that dismissed details).
     var lastMouseDown: TimeInterval = 0
+    /// The pointer is in the hour gutter: the hour-range handles show (time slots on).
+    var pointerInHourGutter = false
+    /// A handle being dragged, with the hour area as it was when the drag began (y maps through it).
+    var hourDrag: (handle: HourHandle, area: HourArea)?
+    /// The current mouse-down landed on a handle: its mouse-up is not a click on the canvas.
+    var mouseDownOnHandle = false
+
+    /// Whether this frame draws the hour-range handles.
+    var showsHourHandles: Bool { prefs.timeSlots && (hourDrag != nil || pointerInHourGutter) }
     /// Set by Observation; the next display pass syncs popovers and re-arms tracking.
     private var stateDirty = false
-    private var cachedPalette: (name: NSAppearance.Name, palette: TimelinePalette)?
+    private var cachedPalette: (name: NSAppearance.Name, accent: AccentChoice, palette: TimelinePalette)?
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
     private var minuteTimer: Timer?
@@ -45,6 +54,15 @@ class TimelineCanvas: NSView {
             self.model.selectedEventID = nil
         }
         observe()
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
+    }
+
+    /// The system accent (or another system colour) changed in System Settings.
+    @objc private func systemColorsChanged() {
+        AccentState.shared.refreshSystem()
+        cachedPalette = nil
+        needsDisplay = true
     }
 
     @available(*, unavailable)
@@ -53,8 +71,12 @@ class TimelineCanvas: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
+    /// The window showing the canvas (the main window), for shortcuts that only apply there.
+    static weak var canvasWindow: NSWindow?
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let window { Self.canvasWindow = window }
         minuteTimer?.invalidate()
         minuteTimer = nil
         guard window != nil else {
@@ -76,12 +98,13 @@ class TimelineCanvas: NSView {
         needsDisplay = true
     }
 
-    /// The palette for the current appearance, resolved once per appearance (not per frame).
+    /// The palette for the current appearance and accent, resolved once per pair (not per frame).
     var palette: TimelinePalette {
         let name = effectiveAppearance.name
-        if let cached = cachedPalette, cached.name == name { return cached.palette }
+        let accent = Theme.accentChoice
+        if let cached = cachedPalette, cached.name == name, cached.accent == accent { return cached.palette }
         let resolved = TimelinePalette.resolve(for: effectiveAppearance)
-        cachedPalette = (name, resolved)
+        cachedPalette = (name, accent, resolved)
         return resolved
     }
 
@@ -111,7 +134,8 @@ class TimelineCanvas: NSView {
 
     /// One frame: build the snapshot, draw it, keep the hit regions for clicks.
     func render(in ctx: CGContext) {
-        let frame = data.frame(size: bounds.size, text: renderer.text)
+        var frame = data.frame(size: bounds.size, text: renderer.text)
+        frame.showHourHandles = showsHourHandles
         model.hitRegions = renderer.draw(frame, palette: palette, in: ctx)
     }
 
@@ -133,6 +157,13 @@ class TimelineCanvas: NSView {
             _ = prefs.hourStart
             _ = prefs.hourEnd
             _ = prefs.hiddenCalendars
+            _ = prefs.accent
+            _ = prefs.todayBorder
+            _ = prefs.todayBackground
+            _ = prefs.todayBadge
+            _ = prefs.shadeWeekends
+            _ = prefs.firstWeekday
+            _ = prefs.timeFormat
         } onChange: { [weak self] in
             MainActor.assumeIsolated {
                 self?.stateDirty = true

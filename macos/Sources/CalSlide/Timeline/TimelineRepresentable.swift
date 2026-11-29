@@ -14,14 +14,17 @@ struct TimelineRepresentable: NSViewRepresentable {
     func updateNSView(_ nsView: TimelineCanvas, context: Context) {}
 }
 
-/// The overview band above the canvas, as in direction C: the timeline, or the month tiles in Tiles view.
+/// The overview band above the canvas, as in direction C (unless Settings → Appearance hides it): the
+/// timeline, or the month tiles in Tiles view.
 struct TimelineScreen: View {
     let env: AppEnvironment
 
     var body: some View {
         VStack(spacing: 0) {
-            OverviewBandRepresentable(model: env.timeline, store: env.store)
-                .frame(height: Theme.Size.overview)
+            if env.prefs.showOverview {
+                OverviewBandRepresentable(model: env.timeline, store: env.store)
+                    .frame(height: Theme.Size.overview)
+            }
             if env.prefs.view == .tiles {
                 TilesRepresentable(model: env.timeline, store: env.store, prefs: env.prefs)
             } else {
