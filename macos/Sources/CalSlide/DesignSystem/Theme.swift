@@ -57,6 +57,33 @@ enum Theme {
         }
     }
 
+    /// Canvas text in a secondary or tertiary role: the system colour `base`, made just opaque enough to read
+    /// at `AccentChoice.textContrast` (4.5:1) on every surface it can sit on (the canvas, the weekend wash,
+    /// today's background, the card). The system's own tertiary (≈ 1.9:1) and light secondary (≈ 3.9:1) are
+    /// too faint for text on the canvas.
+    static func readableText(_ base: NSColor, on surfaces: [NSColor]) -> NSColor {
+        let c = base.usingColorSpace(.sRGB) ?? base
+        let solid = NSColor(srgbRed: c.redComponent, green: c.greenComponent, blue: c.blueComponent, alpha: 1)
+        var alpha = c.alphaComponent
+        while alpha < 1, surfaces.contains(where: {
+            AccentChoice.contrast(AccentChoice.mix(solid, over: $0, alpha: alpha), $0) < AccentChoice.textContrast
+        }) {
+            alpha = min(alpha + Self.textAlphaStep, 1)
+        }
+        return solid.withAlphaComponent(alpha)
+    }
+
+    static let textAlphaStep: CGFloat = 0.01
+
+    /// Secondary text on the canvas in SwiftUI (the access states): `readableText` on the canvas, per appearance.
+    static let secondaryText = NSColor(name: "calslide.secondaryText") { appearance in
+        var color = NSColor.secondaryLabelColor
+        appearance.performAsCurrentDrawingAppearance {
+            color = readableText(.secondaryLabelColor, on: [canvas.usingColorSpace(.sRGB) ?? canvas])
+        }
+        return color
+    }
+
     /// Alpha of `eventFill` (the canvas resolves calendar colours itself, per frame).
     static func eventFillAlpha(dark: Bool) -> CGFloat { dark ? 0.34 : 0.18 }
     /// Alpha of a narrow event drawn as a tick in time-slot mode (stacked ticks are solid).
@@ -185,6 +212,9 @@ enum Theme {
         /// Narrower rows/blocks get no overlap dot, and no text ("+N more", all-day titles).
         static let dotMinWidth: CGFloat = 16
         static let textMinWidth: CGFloat = 32
+        /// A truncated text keeps at least this many characters before its ellipsis, or isn't drawn ("C…" says
+        /// nothing; the bar or row alone does).
+        static let truncatedMinCharacters = 3
         /// Narrower time-slot ticks can't be clicked (too thin to aim at).
         static let minHitWidth: CGFloat = 6
         /// Top padding of a two-line agenda row.
@@ -200,6 +230,11 @@ enum Theme {
         static let tickInset: CGFloat = 1
         static let minBlock: CGFloat = 16
         static let minTick: CGFloat = 2
+        /// In the Timeline, a tick this wide and tall is drawn like a block without text (tinted fill + stripe),
+        /// so a month of narrow columns reads as calm tints, not a barcode of solid colour. Thinner or shorter
+        /// ticks stay solid (a tint that small would vanish), and so do the Tiles' ticks.
+        static let tintedTickMinWidth: CGFloat = 8
+        static let tintedTickMinHeight: CGFloat = 8
         /// Blocks this tall get a title, this tall a second line (time · location).
         static let titleMinHeight: CGFloat = 14
         static let detailMinHeight: CGFloat = 28

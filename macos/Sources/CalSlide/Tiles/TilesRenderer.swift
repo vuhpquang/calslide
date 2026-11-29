@@ -129,7 +129,8 @@ extension TimelineRenderer {
                     // Detail follows height here: an hour too short for a title gets coloured ticks.
                     let hourHeight = (bottom - top) / CGFloat(max(frame.hours.upperBound - frame.hours.lowerBound, 1))
                     let slotLevel = hourHeight >= Theme.Slots.titleMinHeight ? max(level, .tick) : .tick
-                    drawSlots(content, column: column, level: slotLevel, p, ctx, hourY: hourY, hits: &hits)
+                    drawSlots(content, column: column, level: slotLevel, tintTicks: false, p, ctx, hourY: hourY,
+                              hits: &hits)
                 }
                 if t.day == frame.today, let f = frame.nowFraction {
                     // Across the tile, or only the hour rail of the open tile (its labels sit beside it).
@@ -217,18 +218,22 @@ extension TimelineRenderer {
             if y + rowH + (isLast ? 0 : moreHeight) > bottom {
                 if nextLabel + moreHeight <= bottom {
                     let slot = CGRect(x: labelX, y: nextLabel, width: labelRight - labelX, height: moreHeight)
-                    put(String(localized: "+\(content.timed.count - i) more"), .caption, x: labelX,
-                        baseline: centredBaseline(slot, .caption), maxWidth: slot.width, p.secondary, ctx)
+                    let moreX = labelX + Theme.Size.eventStripe + Theme.Row.textInset
+                    put(String(localized: "+\(content.timed.count - i) more"), .caption, x: moreX,
+                        baseline: centredBaseline(slot, .caption), maxWidth: labelRight - moreX, p.secondary, ctx)
                 }
                 nextLabel = bottom
                 continue  // the rail still shows every block
             }
-            let label = CGRect(x: labelX - Theme.Space.xxs, y: y, width: labelRight - labelX + Theme.Space.xxs,
-                               height: rowH - R.gap)
+            // The label is an event row (tint + stripe in the calendar colour), so it pairs with its block on
+            // the rail even when it was pushed down below it.
+            let label = CGRect(x: labelX, y: y, width: labelRight - labelX, height: rowH - R.gap)
+            fillEvent(label, paint: e.paint, dark: p.isDark, ctx)
             let hasDot = content.overlaps.contains(e.id)
             let baseline = centredBaseline(label, .eventTitle)
-            let titleX = labelX + frame.timeWidth + R.timeGap
-            put(e.time, .time, x: labelX, baseline: baseline, maxWidth: frame.timeWidth + Theme.Size.gridLine,
+            let textX = labelX + Theme.Size.eventStripe + R.textInset
+            let titleX = textX + frame.timeWidth + R.timeGap
+            put(e.time, .time, x: textX, baseline: baseline, maxWidth: frame.timeWidth + Theme.Size.gridLine,
                 p.secondary, ctx)
             put(e.title, .eventTitle, x: titleX, baseline: baseline,
                 maxWidth: labelRight - (hasDot ? R.dotReserve : R.endInset) - titleX, p.label, ctx)

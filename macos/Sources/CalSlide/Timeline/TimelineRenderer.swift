@@ -152,13 +152,21 @@ struct TimelinePalette {
             let accent = Theme.accent.cgColor
             let weekend = over(Theme.weekend.cgColor, canvas)
             let wash = accent.copy(alpha: Theme.todayWashAlpha(dark: dark)) ?? accent
+            let todayWash = over(wash, canvas), todayWashWeekend = over(wash, weekend)
+            let surfaces = [canvas, weekend, todayWash, todayWashWeekend, Theme.card.cgColor]
+                .compactMap { NSColor(cgColor: $0) }
+            let secondary = Theme.readableText(.secondaryLabelColor, on: surfaces)
+            var tertiary = Theme.readableText(.tertiaryLabelColor, on: surfaces)
+            if tertiary.alphaComponent > secondary.alphaComponent {
+                tertiary = tertiary.withAlphaComponent(secondary.alphaComponent)  // never stronger than secondary
+            }
             palette = TimelinePalette(
                 isDark: dark,
                 canvas: canvas, card: Theme.card.cgColor, separator: NSColor.separatorColor.cgColor,
-                label: NSColor.labelColor.cgColor, secondary: NSColor.secondaryLabelColor.cgColor,
-                tertiary: NSColor.tertiaryLabelColor.cgColor, accent: accent,
+                label: NSColor.labelColor.cgColor, secondary: secondary.cgColor, tertiary: tertiary.cgColor,
+                accent: accent,
                 onAccent: Theme.onAccent.cgColor, now: Theme.now.cgColor,
-                weekend: weekend, todayWash: over(wash, canvas), todayWashWeekend: over(wash, weekend),
+                weekend: weekend, todayWash: todayWash, todayWashWeekend: todayWashWeekend,
                 accentText: Theme.accentText.cgColor)
         }
         return palette!
@@ -237,6 +245,10 @@ final class TextCache {
         let bucket = Int(maxWidth / 2)
         let key = Key(text: text, style: style.rawValue, width: bucket)
         if let hit = lines[key] { return (hit.line, hit.width) }
+        // Too narrow for a few characters and the ellipsis: draw nothing rather than "C…".
+        let prefix = String(text.prefix(Theme.Row.truncatedMinCharacters))
+        guard prefix.count < text.count,
+              full(prefix, style).width + full("…", style).width <= CGFloat(bucket * 2) else { return nil }
         guard let cut = CTLineCreateTruncatedLine(whole.line, Double(bucket * 2), .end, ellipsis(style)) else {
             return nil
         }
@@ -547,13 +559,15 @@ final class TimelineRenderer {
             case .tick, .density: return Theme.Size.stackedTick
             }
         }
-        /// Rows that fit at `level`, and whether a "+N more" line follows them.
+        /// Rows that fit at `level`, and whether a "+N more" line follows them. Ticks never give way to a
+        /// lone "+N more": a busy day squeezed to ticks shows as many as fit.
         func fit(_ level: DetailLevel) -> (rows: Int, more: Bool) {
             let h = rowHeight(level)
             let all = max(Int((room / h).rounded(.down)), 0)
             if all >= count { return (count, false) }
             if moreHeight > 0 && room >= moreHeight {
-                return (max(Int(((room - moreHeight) / h).rounded(.down)), 0), true)
+                let rows = max(Int(((room - moreHeight) / h).rounded(.down)), 0)
+                if rows > 0 || level > .tick { return (rows, true) }
             }
             return (all, false)
         }
@@ -614,8 +628,10 @@ final class TimelineRenderer {
 
     // MARK: Time slots
 
-    /// A day's events placed by hour in `column`; `hourY` maps a fraction of the hour range to y.
-    func drawSlots(_ content: DayContent, column c: Column, level: DetailLevel,
+    /// A day's events placed by hour in `column`; `hourY` maps a fraction of the hour range to y. With
+    /// `tintTicks`, ticks with room for it are tinted with a stripe (the Timeline's narrow columns); Tiles keep
+    /// solid coloured ticks, its time map of short horizontal marks.
+    func drawSlots(_ content: DayContent, column c: Column, level: DetailLevel, tintTicks: Bool = true,
                    _ p: TimelinePalette, _ ctx: CGContext, hourY: (Double) -> CGFloat,
                    hits: inout [HitRegion]) {
         typealias S = Theme.Slots
@@ -629,6 +645,11 @@ final class TimelineRenderer {
             let w = max(laneWidth - S.laneGap, Theme.Size.gridLine)
             let h = max(y2 - y1 - Theme.Size.gridLine, level == .full ? S.minBlock : S.minTick)
             let rect = CGRect(x: x, y: y1, width: w, height: h)
+            if level == .tick && tintTicks && w >= S.tintedTickMinWidth && h >= S.tintedTickMinHeight {
+                fillEvent(rect, paint: e.paint, dark: p.isDark, ctx)
+                hits.append(HitRegion(rect: rect, eventID: e.id))
+                continue
+            }
             if level == .tick {
                 ctx.setFillColor(e.paint.tick(dark: p.isDark))
                 if w > 2 * Theme.Radius.slotTick {

@@ -83,4 +83,40 @@ final class AccentChoiceTests: XCTestCase {
         light.performAsCurrentDrawingAppearance { resolved = AccentChoice.hex(Theme.accent) }
         XCTAssertEqual(resolved, 0x0F7C74)
     }
+
+    /// Design check (Task 10): the canvas's secondary and tertiary text read at 4.5:1 on every surface it
+    /// sits on, in both appearances and with every preset (today's background follows the accent), and
+    /// tertiary stays at most as strong as secondary.
+    func testCanvasTextReachesFourAndAHalfOnEverySurface() {
+        for choice in AccentChoice.presets {
+            Theme.setAccent(choice)
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                let appearance = NSAppearance(named: name)!
+                let p = TimelinePalette.resolve(for: appearance)
+                let surfaces = [p.canvas, p.weekend, p.todayWash, p.todayWashWeekend, p.card]
+                    .compactMap { NSColor(cgColor: $0) }
+                for (role, text) in [("secondary", p.secondary), ("tertiary", p.tertiary)] {
+                    guard let color = NSColor(cgColor: text) else { return XCTFail("no colour") }
+                    for surface in surfaces {
+                        let shown = AccentChoice.mix(color.withAlphaComponent(1), over: surface,
+                                                     alpha: color.alphaComponent)
+                        XCTAssertGreaterThanOrEqual(AccentChoice.contrast(shown, surface), AccentChoice.textContrast,
+                                                    "\(role) on \(name.rawValue), \(choice)")
+                    }
+                }
+                XCTAssertLessThanOrEqual(p.tertiary.alpha, p.secondary.alpha, "\(name.rawValue)")
+            }
+        }
+    }
+
+    func testSwiftUISecondaryTextReachesFourAndAHalfOnTheCanvas() {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                let canvas = Theme.canvas.usingColorSpace(.sRGB)!
+                let text = Theme.secondaryText.usingColorSpace(.sRGB)!
+                let shown = AccentChoice.mix(text.withAlphaComponent(1), over: canvas, alpha: text.alphaComponent)
+                XCTAssertGreaterThanOrEqual(AccentChoice.contrast(shown, canvas), AccentChoice.textContrast, name.rawValue)
+            }
+        }
+    }
 }

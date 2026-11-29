@@ -38,7 +38,7 @@ struct AccessStateView: View {
             Text(title)
                 .font(.title3.weight(.semibold))
             Text(message)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: Theme.secondaryText))  // ≥ 4.5:1 (system secondary is 3.9:1 in light)
                 .fixedSize(horizontal: false, vertical: true)
             Button(buttonTitle, action: act)
                 .buttonStyle(.borderedProminent)
