@@ -63,6 +63,8 @@ final class Prefs {
         static let shadeWeekends = "calslide.shadeWeekends"
         static let showOverview = "calslide.showOverview"
         static let launchShows = "calslide.launchShows"
+        /// The selected Settings pane (stored by `@AppStorage` in `CalSlideApp`).
+        static let settingsPane = "calslide.settings.pane"
     }
 
     /// The first-day-of-week choices: 0 = the system's, 1 = Sunday, 2 = Monday, 7 = Saturday.

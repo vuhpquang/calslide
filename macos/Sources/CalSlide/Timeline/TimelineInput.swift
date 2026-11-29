@@ -193,8 +193,4 @@ extension TimelineCanvas {
         model.key(key)
         if key != .escape { refreshHover() }
     }
-
-    override func cancelOperation(_ sender: Any?) {
-        model.key(.escape)
-    }
 }

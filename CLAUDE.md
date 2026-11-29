@@ -7,7 +7,8 @@ Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calsli
 
 - Spec: `docs/superpowers/specs/2026-11-29-calslide-design.md`. Plan: `docs/superpowers/plans/2026-11-29-calslide-macos.md`.
 - Calendars come from EventKit only (everything macOS syncs: iCloud, Google, Exchange, CalDAV, ICS).
-  **Never write to the event store** — `ReadOnlyTests` greps `Sources/` for `save(`/`remove(`/`commit(`.
+  **Never write to the event store** — `ReadOnlyTests` allows `import EventKit` / `EKEventStore` only in
+  `Data/EventKitSource.swift` and bans EventKit's write calls (`save(`, `remove(`, `commit(`, …) in that file.
 - No network except app-shell's updater. Snapshots, README and portfolio images use fixture data only.
 - Design system: `DESIGN.md` (direction C "Horizon", tokens in `macos/Sources/CalSlide/DesignSystem/Theme.swift`). Read it before UI work.
 - Author/About strings follow the hub's `.claude/rules/app-shell.md` (app-shell kits in `macos/Vendor/app-shell`).
@@ -63,8 +64,15 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
 - Not notarized: first launch from a downloaded DMG needs Privacy & Security → Open Anyway.
 - Debug builds use the defaults suite `com.vuhpquang.calslide.debug`; snapshot runs a throwaway suite;
   tests use their own suites. Never point tests at `CalSlideDefaults.store`.
-- `ReadOnlyTests` greps for `.save(` / `.remove(` / `.commit(` on lines mentioning a store — name things
-  so innocent code doesn't trip it.
+- `ReadOnlyTests` (case-insensitive): only `Data/EventKitSource.swift` may import EventKit or name
+  `EKEventStore`; that file may not contain `save(`, `remove(`, `commit(`, `reset(`, `saveCalendar`,
+  `removeCalendar` or `requestWriteOnlyAccess` anywhere (comments included); elsewhere, lines mentioning a
+  store may not call `.save(` / `.remove(` / `.commit(` / `.reset(` — name things so innocent code doesn't trip it.
+- Calendar access granted (or withdrawn) in System Settings while the app runs: `EventKitSource` rechecks on
+  `didBecomeActive`, recreates its `EKEventStore` on the grant and fires `onChange`; the store then queues
+  every month a view asked for.
+- `CalendarStore` loads months through one queue, most wanted first (visible days' months, then the
+  padding, then the year band, nearest first; re-ranked per fetch) and bumps `revision` as each lands.
 
 ## Releasing
 
@@ -75,7 +83,9 @@ INSTALL=1 scripts/release.sh X.Y.Z /abs/path/notes.md      # bump, test, build, 
 PUBLISH=0 INSTALL=1 scripts/release.sh X.Y.Z /abs/notes.md # office: commit + tag locally only
 ```
 
-Then from the hub: `scripts/depot-publish.sh calslide` (must print `published`) and bump the pointer
+Then from the hub: the **first** catalog publish is `scripts/depot-publish.sh calslide --meta` (creates the
+app in the App Depot catalog from `docs/app-depot-apps.json`), then `scripts/depot-publish.sh calslide` after
+each release (must print `published`), and bump the pointer
 `chore: bump calslide submodule (CalSlide X.Y.Z)`. Android (phase 2) will tag `android-vX.Y.Z`, not Latest.
 
 GitNexus can't parse Swift; don't run `npx gitnexus analyze` in this repo.

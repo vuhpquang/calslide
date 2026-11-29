@@ -12,6 +12,7 @@ final class CalendarStore {
         let year: Int
         let month: Int
         var next: Month { month == 12 ? Month(year: year + 1, month: 1) : Month(year: year, month: month + 1) }
+        var ordinal: Int { year * 12 + month - 1 }
         static func < (a: Month, b: Month) -> Bool { (a.year, a.month) < (b.year, b.month) }
     }
 
@@ -28,8 +29,16 @@ final class CalendarStore {
 
     /// Events per month, as fetched (every calendar; hidden ones are filtered when bucketing).
     @ObservationIgnored private var months: [Month: [CalEvent]] = [:]
-    /// Months being fetched right now; never fetched twice at once.
+    /// Months queued or being fetched right now; never fetched twice at once.
     @ObservationIgnored private var loading: Set<Month> = []
+    /// Months queued for the loader and not started yet (a subset of `loading`).
+    @ObservationIgnored private var pending: Set<Month> = []
+    /// Whether the loader task is draining `pending`.
+    @ObservationIgnored private var loaderRunning = false
+    /// The months of the latest visible days, and of those days widened by the padding: the loader takes
+    /// visible months first, then padding, then anything else (the year band), nearest first.
+    @ObservationIgnored private var visibleMonths: ClosedRange<Month>?
+    @ObservationIgnored private var paddedMonths: ClosedRange<Month>?
     /// Every month a view asked for, so they can load once access is granted.
     @ObservationIgnored private var wanted: Set<Month> = []
     /// Bumped by a source change: fetches started before it drop their results.
@@ -63,9 +72,11 @@ final class CalendarStore {
     // MARK: Loading
 
     /// Loads the whole months covering `days` widened by `days.count` on each side, skipping months that
-    /// are loaded or already being fetched.
+    /// are loaded or already being fetched. The months of `days` themselves load first.
     func ensureLoaded(days: ClosedRange<Int>) {
         let pad = days.count
+        visibleMonths = monthKey(days.lowerBound)...monthKey(days.upperBound)
+        paddedMonths = monthKey(days.lowerBound - pad)...monthKey(days.upperBound + pad)
         load(monthKeys(from: days.lowerBound - pad, to: days.upperBound + pad))
     }
 
@@ -82,25 +93,54 @@ final class CalendarStore {
     private func load(_ keys: [Month]) {
         wanted.formUnion(keys)
         guard access == .granted else { return }
+        enqueue(keys)
+    }
+
+    /// Queues the months that are neither loaded nor being fetched, and starts the loader if it is idle.
+    private func enqueue(_ keys: some Sequence<Month>) {
         let missing = keys.filter { months[$0] == nil && !loading.contains($0) }
         guard !missing.isEmpty else { return }
         loading.formUnion(missing)
-        let gen = generation
-        track { [weak self] in
-            for key in missing {
-                guard let self else { return }
-                let events = await self.source.events(in: self.dateRange(of: key))
-                guard gen == self.generation else { return }  // a source change refetches these
-                self.months[key] = events
-                self.buckets[key] = nil
-                self.loading.subtract([key])
-            }
-            self?.revision += 1
-        }
+        pending.formUnion(missing)
+        guard !loaderRunning else { return }
+        loaderRunning = true
+        track { [weak self] in await self?.drainPending() }
     }
 
-    /// EventKit (or a stub) said something changed: reload calendars and access, refetch every month we
-    /// had (or were fetching), swap them in together, then drop a selection that no longer exists.
+    /// Fetches queued months one at a time, most wanted first (re-ranked each time, so scrolling during a
+    /// long load jumps the queue), and shows each as soon as it lands.
+    private func drainPending() async {
+        while access == .granted, let key = pending.min(by: { rank($0) < rank($1) }) {
+            pending.remove(key)
+            let gen = generation
+            let events = await source.events(in: dateRange(of: key))
+            guard gen == generation else {
+                // The source changed while this was in flight: fetch it again, unless access went away.
+                if loading.contains(key) { pending.insert(key) }
+                continue
+            }
+            months[key] = events
+            buckets[key] = nil
+            loading.remove(key)
+            revision += 1
+        }
+        loaderRunning = false
+    }
+
+    /// Visible months first, then the padding, then the rest; nearest to the visible months first.
+    private func rank(_ key: Month) -> (Int, Int, Int) {
+        let tier = visibleMonths?.contains(key) == true ? 0 : paddedMonths?.contains(key) == true ? 1 : 2
+        var distance = 0
+        if let v = visibleMonths {
+            if key < v.lowerBound { distance = v.lowerBound.ordinal - key.ordinal }
+            if key > v.upperBound { distance = key.ordinal - v.upperBound.ordinal }
+        }
+        return (tier, distance, key.ordinal)
+    }
+
+    /// EventKit (or a stub) said something changed: reload calendars and access. Newly granted: queue
+    /// every month a view asked for. Already granted: refetch every loaded month, swap them in together,
+    /// then drop a selection that no longer exists (queued months keep loading through the loader).
     private func sourceChanged() {
         let wasGranted = access == .granted
         access = source.access
@@ -110,20 +150,22 @@ final class CalendarStore {
         guard access == .granted else {
             months = [:]
             loading = []
+            pending = []
             buckets = [:]
             selectedEventID = nil
             return
         }
-        let keys = Set(months.keys).union(loading).union(wasGranted ? [] : wanted).sorted()
-        loading = Set(keys)
+        if !wasGranted { enqueue(wanted) }
+        let keys = months.keys.sorted()
         guard !keys.isEmpty else { return }
+        loading.formUnion(keys)
         let gen = generation
         track { [weak self] in
             var fresh: [Month: [CalEvent]] = [:]
             for key in keys {
                 guard let self else { return }
                 let events = await self.source.events(in: self.dateRange(of: key))
-                guard gen == self.generation else { return }
+                guard gen == self.generation else { return }  // a newer change refetches these
                 fresh[key] = events
             }
             guard let self else { return }

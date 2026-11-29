@@ -9,6 +9,19 @@ enum CalendarAccess: Sendable {
     case granted
 }
 
+/// Remembers the last access a source reported, so a recheck (the app became active) only reports a change.
+struct AccessWatcher {
+    private(set) var last: CalendarAccess
+
+    init(_ initial: CalendarAccess) { last = initial }
+
+    /// True when `access` differs from the last one seen; remembers it either way.
+    mutating func update(_ access: CalendarAccess) -> Bool {
+        defer { last = access }
+        return access != last
+    }
+}
+
 @MainActor
 protocol EventSource: AnyObject {
     var access: CalendarAccess { get }

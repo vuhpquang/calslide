@@ -54,7 +54,7 @@ if [[ "$PUBLISH" == "1" && "$DRY_RUN" != "1" ]]; then
 fi
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "tag $TAG already exists"
 security find-identity -p codesigning | grep -q "\"$SIGN_IDENTITY\"" \
-    || die "signing identity '$SIGN_IDENTITY' not in keychain (import ~/.config/launchapp-signing/launchapp-signing.p12)"
+    || die "signing identity '$SIGN_IDENTITY' not in keychain (import ~/.config/calslide-signing/calslide-signing.p12)"
 
 CURRENT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"

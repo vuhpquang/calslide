@@ -10,7 +10,7 @@ import UpdaterKit
 @main
 struct CalSlideApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @AppStorage("calslide.settings.pane", store: CalSlideDefaults.store) private var settingsPane = "general"
+    @AppStorage(Prefs.Key.settingsPane, store: CalSlideDefaults.store) private var settingsPane = "general"
 
     var body: some Scene {
         Window("CalSlide", id: "main") {

@@ -124,6 +124,10 @@ final class PrefsTests: XCTestCase {
         XCTAssertEqual(HourLabel.text(14, format: .h24, calendar: cal), "14:00")
     }
 
+    func testSettingsPaneKeyIsStable() {
+        XCTAssertEqual(Prefs.Key.settingsPane, "calslide.settings.pane")
+    }
+
     func testRoundTripAllKeys() {
         let prefs = Prefs(defaults: defaults, reduceMotion: false)
         prefs.view = .tiles

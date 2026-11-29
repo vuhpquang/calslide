@@ -10,6 +10,8 @@ final class StubSource: EventSource {
     var calendarList: [CalendarInfo]
     var events: [CalEvent]
     private(set) var requests: [Range<Date>] = []
+    /// Called as each fetch starts (before its results arrive).
+    var onFetch: ((Range<Date>) -> Void)?
     var onChange: (@MainActor () -> Void)?
 
     init(access: CalendarAccess = .granted, calendars: [CalendarInfo], events: [CalEvent]) {
@@ -24,6 +26,7 @@ final class StubSource: EventSource {
 
     func events(in range: Range<Date>) async -> [CalEvent] {
         requests.append(range)
+        onFetch?(range)
         await Task.yield()  // like a real fetch: results arrive later
         return events.filter { $0.start < range.upperBound && max($0.end, $0.start) >= range.lowerBound }
     }
@@ -188,6 +191,112 @@ final class CalendarStoreTests: XCTestCase {
         store.ensureLoaded(days: day(2026, 12, 1)...day(2026, 12, 31))
         await store.waitForLoads()
         XCTAssertGreaterThan(store.revision, before)
+    }
+
+    /// The months the user is looking at load first and show as soon as each lands; then the padding,
+    /// then the year band.
+    func testVisibleMonthsLoadFirstAndShowEarly() async {
+        let source = StubSource(calendars: calendars, events: sampleEvents())
+        let store = CalendarStore(source: source, indexer: indexer, prefs: prefs)
+        var revisionAtFetch: [Int] = []
+        source.onFetch = { [unowned store] _ in revisionAtFetch.append(store.revision) }
+
+        store.ensureLoaded(days: day(2026, 12, 1)...day(2026, 12, 31))  // visible Dec, padding Oct, Nov, Jan
+        store.ensureYearLoaded(2026)                                    // the band adds Jan–Sep 2026
+        await store.waitForLoads()
+
+        XCTAssertEqual(source.requests.count, 13, "each month once")
+        XCTAssertEqual(source.requests.first, month(2026, 12), "the visible month first")
+        XCTAssertEqual(Set(source.requests[1...3]), [month(2026, 11), month(2027, 1), month(2026, 10)],
+                       "then the padding")
+        XCTAssertEqual(Set(source.requests[4...]), Set((1...9).map { month(2026, $0) }), "then the year band")
+        XCTAssertGreaterThan(revisionAtFetch[1], revisionAtFetch[0], "Dec shows before the rest is fetched")
+        XCTAssertEqual(revisionAtFetch, revisionAtFetch.sorted())
+        XCTAssertEqual(store.dayEvents(day(2026, 12, 9)).timed.count, 3)
+    }
+
+    /// Scrolling while a long load drains: the newly visible month jumps the queue.
+    func testNewlyVisibleMonthJumpsTheQueue() async {
+        let source = StubSource(calendars: calendars, events: sampleEvents())
+        let store = CalendarStore(source: source, indexer: indexer, prefs: prefs)
+        var asked = false
+        source.onFetch = { [unowned store] _ in
+            guard !asked else { return }
+            asked = true
+            store.ensureLoaded(days: self.day(2026, 6, 1)...self.day(2026, 6, 30))  // June becomes visible
+        }
+        store.ensureLoaded(days: day(2026, 12, 1)...day(2026, 12, 31))
+        store.ensureYearLoaded(2026)
+        await store.waitForLoads()
+
+        XCTAssertEqual(source.requests.count, 13)
+        XCTAssertEqual(source.requests[0], month(2026, 12))
+        XCTAssertEqual(source.requests[1], month(2026, 6), "June was asked for during Dec's fetch")
+    }
+
+    /// Access turned on in System Settings while the app runs: the source reports the change, the store
+    /// loads the calendars and every month a view asked for, each once.
+    func testAccessGrantedLaterLoadsCalendarsAndWantedMonths() async {
+        let source = StubSource(access: .denied, calendars: calendars, events: sampleEvents())
+        let store = CalendarStore(source: source, indexer: indexer, prefs: prefs)
+        store.ensureLoaded(days: day(2026, 12, 1)...day(2026, 12, 31))
+        store.ensureYearLoaded(2026)
+        await store.waitForLoads()
+        XCTAssertTrue(source.requests.isEmpty)
+        XCTAssertTrue(store.calendars.isEmpty)
+
+        source.access = .granted
+        source.onChange?()
+        await store.waitForLoads()
+
+        XCTAssertEqual(store.access, .granted)
+        XCTAssertEqual(store.calendars.map(\.id), calendars.map(\.id))
+        XCTAssertEqual(source.requests.count, 13, "Jan 2026 … Jan 2027, each once")
+        XCTAssertEqual(Set(source.requests).count, 13)
+        XCTAssertEqual(source.requests.first, month(2026, 12), "the visible month first")
+        XCTAssertEqual(store.dayEvents(day(2026, 12, 9)).timed.map(\.id), ["standup", "review", "gym"])
+
+        // Asking again changes nothing.
+        store.ensureLoaded(days: day(2026, 12, 1)...day(2026, 12, 31))
+        store.ensureYearLoaded(2026)
+        await store.waitForLoads()
+        XCTAssertEqual(source.requests.count, 13)
+
+        // Access withdrawn again: everything goes, nothing is fetched.
+        source.access = .denied
+        source.onChange?()
+        await store.waitForLoads()
+        XCTAssertTrue(store.calendars.isEmpty)
+        XCTAssertTrue(store.dayEvents(day(2026, 12, 9)).timed.isEmpty)
+        XCTAssertEqual(source.requests.count, 13)
+    }
+
+    /// A source change in the middle of a load: the in-flight month is refetched, nothing is lost or doubled.
+    func testChangeDuringLoadRequeuesInFlightMonth() async {
+        let source = StubSource(calendars: calendars, events: sampleEvents())
+        let store = CalendarStore(source: source, indexer: indexer, prefs: prefs)
+        var fired = false
+        source.onFetch = { _ in
+            guard !fired else { return }
+            fired = true
+            source.onChange?()  // EventKit syncs while Dec is in flight
+        }
+        store.ensureLoaded(days: day(2026, 12, 1)...day(2026, 12, 31))
+        await store.waitForLoads()
+
+        XCTAssertEqual(Set(source.requests), [month(2026, 10), month(2026, 11), month(2026, 12), month(2027, 1)])
+        XCTAssertEqual(source.requests.filter { $0 == month(2026, 12) }.count, 2, "the stale Dec fetch is redone")
+        XCTAssertEqual(source.requests.count, 5)
+        XCTAssertEqual(store.dayEvents(day(2026, 12, 9)).timed.count, 3)
+    }
+
+    func testAccessWatcherReportsOnlyChanges() {
+        var watcher = AccessWatcher(.notDetermined)
+        XCTAssertFalse(watcher.update(.notDetermined))
+        XCTAssertTrue(watcher.update(.granted))
+        XCTAssertFalse(watcher.update(.granted), "becoming active again with the same access does nothing")
+        XCTAssertTrue(watcher.update(.denied))
+        XCTAssertEqual(watcher.last, .denied)
     }
 
     func testYearLoadFetchesTwelveMonths() async {

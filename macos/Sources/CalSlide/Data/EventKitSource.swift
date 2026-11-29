@@ -1,5 +1,6 @@
 // Data/EventKitSource.swift — the user's calendars through EventKit (iCloud, Google, Exchange, CalDAV,
 // subscriptions: whatever macOS syncs). Read-only: this file only asks for access, lists and reads.
+import AppKit
 import CalSlideCore
 import CoreGraphics
 import EventKit
@@ -9,19 +10,32 @@ import Foundation
 final class EventKitSource: NSObject, EventSource {
     /// EKEventStore isn't Sendable; it is created here and only handed to a detached reader as `Unchecked`.
     /// Apple documents `events(matching:)` as safe (and recommended) to call off the main thread.
-    private let ekStore = EKEventStore()
+    /// Replaced once when access is granted outside the app: a store made before the grant may see no calendars.
+    private var ekStore = EKEventStore()
     private var changeDebounce: Task<Void, Never>?
+    private var accessSeen: AccessWatcher
 
     var onChange: (@MainActor () -> Void)?
 
     override init() {
+        accessSeen = AccessWatcher(Self.currentAccess)
         super.init()
         // Selector-based observers are removed automatically when the object goes away.
-        NotificationCenter.default.addObserver(self, selector: #selector(eventStoreChanged(_:)),
-                                               name: .EKEventStoreChanged, object: ekStore)
+        observe(ekStore)
+        // Access can be turned on (or off) in System Settings while CalSlide runs; the denied screen says
+        // "…then come back here", so recheck whenever the app becomes active.
+        NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive(_:)),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
     }
 
-    var access: CalendarAccess {
+    private func observe(_ eventStore: EKEventStore) {
+        NotificationCenter.default.addObserver(self, selector: #selector(eventStoreChanged(_:)),
+                                               name: .EKEventStoreChanged, object: eventStore)
+    }
+
+    var access: CalendarAccess { Self.currentAccess }
+
+    private static var currentAccess: CalendarAccess {
         switch EKEventStore.authorizationStatus(for: .event) {
         case .fullAccess: .granted
         case .notDetermined: .notDetermined
@@ -35,6 +49,8 @@ final class EventKitSource: NSObject, EventSource {
         _ = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             reader.value.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
         }
+        // The store reloads after this returns; don't report the same change again on the next activation.
+        _ = accessSeen.update(access)
         return access
     }
 
@@ -60,6 +76,23 @@ final class EventKitSource: NSObject, EventSource {
     /// EventKit posts on any thread and often in bursts while syncing: coalesce, then hop to the main actor.
     @objc nonisolated private func eventStoreChanged(_ note: Notification) {
         Task { @MainActor [weak self] in self?.scheduleChange() }
+    }
+
+    @objc nonisolated private func appBecameActive(_ note: Notification) {
+        Task { @MainActor [weak self] in self?.recheckAccess() }
+    }
+
+    /// Fires `onChange` only when access really changed since it was last seen.
+    private func recheckAccess() {
+        let wasGranted = accessSeen.last == .granted
+        guard accessSeen.update(access) else { return }
+        if access == .granted && !wasGranted {
+            NotificationCenter.default.removeObserver(self, name: .EKEventStoreChanged, object: ekStore)
+            ekStore = EKEventStore()
+            observe(ekStore)
+        }
+        changeDebounce?.cancel()
+        onChange?()
     }
 
     private func scheduleChange() {
