@@ -255,17 +255,8 @@ final class TimelineRenderer {
         // The open day's agenda card.
         if let cardDay = frame.cardDay, let c = frame.columns.first(where: { $0.day == cardDay }) {
             let inset = Theme.Size.cardInset
-            let rect = CGRect(x: c.x + inset.width, y: inset.height, width: c.width - 2 * inset.width,
-                              height: size.height - 2 * inset.height)
-            let path = CGPath(roundedRect: rect, cornerWidth: Theme.Radius.card, cornerHeight: Theme.Radius.card,
-                              transform: nil)
-            ctx.addPath(path)
-            ctx.setFillColor(p.card)
-            ctx.fillPath()
-            ctx.addPath(path)
-            ctx.setStrokeColor(p.separator)
-            ctx.setLineWidth(Theme.Size.gridLine)
-            ctx.strokePath()
+            drawCard(CGRect(x: c.x + inset.width, y: inset.height, width: c.width - 2 * inset.width,
+                            height: size.height - 2 * inset.height), p, ctx)
         }
 
         // Hour guides (time slots).
@@ -433,13 +424,8 @@ final class TimelineRenderer {
             let dateWidth = text.width(h.date, .date)
             var dateX = x + H.textInset
             if isToday {
-                let badge = CGRect(x: x + Theme.Space.xs, y: H.badgeTop,
-                                   width: min(max(dateWidth + Theme.Space.s, H.badge.width), w - Theme.Space.s),
-                                   height: H.badge.height)
-                ctx.addPath(CGPath(roundedRect: badge, cornerWidth: Theme.Radius.todayBadge,
-                                   cornerHeight: Theme.Radius.todayBadge, transform: nil))
-                ctx.setFillColor(p.accent)
-                ctx.fillPath()
+                let badge = drawTodayBadge(at: CGPoint(x: x + Theme.Space.xs, y: H.badgeTop), minSize: H.badge,
+                                           dateWidth: dateWidth, maxWidth: w - Theme.Space.s, p, ctx)
                 dateX = badge.midX - dateWidth / 2
             }
             put(h.date, .date, x: dateX, baseline: H.dateBaseline, maxWidth: w - Theme.Space.s,
@@ -456,20 +442,8 @@ final class TimelineRenderer {
         for c in frame.columns { columnOf[c.day] = c }
         for bar in frame.allDay where bar.row < Theme.Size.allDayMaxRows {
             guard let a = columnOf[bar.firstDay], let b = columnOf[bar.lastDay] else { continue }
-            let x = a.x + Theme.Space.xxs
-            let w = b.x + b.width - a.x - 2 * Theme.Space.xxs
-            guard w >= Theme.Slots.minTick else { continue }
-            let rect = CGRect(x: x, y: top + Theme.Row.allDayTop + CGFloat(bar.row) * Theme.Size.allDayRow, width: w,
-                              height: Theme.Size.allDayBar)
-            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: min(Theme.Radius.allDay, w / 2),
-                               cornerHeight: Theme.Radius.allDay, transform: nil))
-            ctx.setFillColor(bar.paint.fill(dark: p.isDark))
-            ctx.fillPath()
-            if w >= Theme.Row.textMinWidth {
-                put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset, baseline: centredBaseline(rect, .captionStrong),
-                    maxWidth: w - 2 * Theme.Row.allDayTextInset, p.label, ctx)
-            }
-            hits.append(HitRegion(rect: rect, eventID: bar.id))
+            drawAllDayBar(bar, minX: a.x, maxX: b.x + b.width,
+                          y: top + Theme.Row.allDayTop + CGFloat(bar.row) * Theme.Size.allDayRow, p, ctx, hits: &hits)
         }
     }
 
@@ -628,6 +602,50 @@ final class TimelineRenderer {
     }
 
     // MARK: Pieces
+
+    /// The open day's agenda card (Timeline column or Tiles tile): card background, separator stroke.
+    func drawCard(_ rect: CGRect, _ p: TimelinePalette, _ ctx: CGContext) {
+        let path = CGPath(roundedRect: rect, cornerWidth: Theme.Radius.card, cornerHeight: Theme.Radius.card,
+                          transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(p.card)
+        ctx.fillPath()
+        ctx.addPath(path)
+        ctx.setStrokeColor(p.separator)
+        ctx.setLineWidth(Theme.Size.gridLine)
+        ctx.strokePath()
+    }
+
+    /// Today's accent badge behind a date `dateWidth` wide: at `origin`, at least `minSize`, at most `maxWidth`
+    /// wide. Returns the badge, so the caller can centre the date on it.
+    func drawTodayBadge(at origin: CGPoint, minSize: CGSize, dateWidth: CGFloat, maxWidth: CGFloat,
+                        _ p: TimelinePalette, _ ctx: CGContext) -> CGRect {
+        let badge = CGRect(x: origin.x, y: origin.y,
+                           width: min(max(dateWidth + Theme.Space.s, minSize.width), maxWidth), height: minSize.height)
+        ctx.addPath(CGPath(roundedRect: badge, cornerWidth: Theme.Radius.todayBadge,
+                           cornerHeight: Theme.Radius.todayBadge, transform: nil))
+        ctx.setFillColor(p.accent)
+        ctx.fillPath()
+        return badge
+    }
+
+    /// An all-day bar spanning `minX`…`maxX` (its days' edges) at `y`, titled when wide enough.
+    func drawAllDayBar(_ bar: AllDayItem, minX: CGFloat, maxX: CGFloat, y: CGFloat, _ p: TimelinePalette,
+                       _ ctx: CGContext, hits: inout [HitRegion]) {
+        let x = minX + Theme.Space.xxs
+        let w = maxX - minX - 2 * Theme.Space.xxs
+        guard w >= Theme.Slots.minTick else { return }
+        let rect = CGRect(x: x, y: y, width: w, height: Theme.Size.allDayBar)
+        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: min(Theme.Radius.allDay, w / 2),
+                           cornerHeight: Theme.Radius.allDay, transform: nil))
+        ctx.setFillColor(bar.paint.fill(dark: p.isDark))
+        ctx.fillPath()
+        if w >= Theme.Row.textMinWidth {
+            put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset, baseline: centredBaseline(rect, .captionStrong),
+                maxWidth: w - 2 * Theme.Row.allDayTextInset, p.label, ctx)
+        }
+        hits.append(HitRegion(rect: rect, eventID: bar.id))
+    }
 
     func fillEvent(_ rect: CGRect, paint: EventPaint, dark: Bool, _ ctx: CGContext) {
         let r = min(Theme.Radius.event, rect.width / 2, rect.height / 2)

@@ -72,16 +72,7 @@ extension TimelineRenderer {
         // The open tile's agenda card.
         let cardTile = frame.cardDay.flatMap { day in frame.tiles.first { $0.day == day } }
         if let t = cardTile {
-            let inset = Theme.Size.cardInset.width
-            let path = CGPath(roundedRect: t.rect.insetBy(dx: inset, dy: inset), cornerWidth: Theme.Radius.card,
-                              cornerHeight: Theme.Radius.card, transform: nil)
-            ctx.addPath(path)
-            ctx.setFillColor(p.card)
-            ctx.fillPath()
-            ctx.addPath(path)
-            ctx.setStrokeColor(p.separator)
-            ctx.setLineWidth(Theme.Size.gridLine)
-            ctx.strokePath()
+            drawCard(t.rect.insetBy(dx: Theme.Size.cardInset.width, dy: Theme.Size.cardInset.width), p, ctx)
         }
 
         var hits: [HitRegion] = []
@@ -142,13 +133,8 @@ extension TimelineRenderer {
         var dateX = x + T.dateInset
         var right = dateX + dateWidth
         if t.day == frame.today {
-            let badge = CGRect(x: x + Theme.Space.xs, y: y + T.badgeTop,
-                               width: min(max(dateWidth + Theme.Space.s, T.badge.width), w - Theme.Space.s),
-                               height: T.badge.height)
-            ctx.addPath(CGPath(roundedRect: badge, cornerWidth: Theme.Radius.todayBadge,
-                               cornerHeight: Theme.Radius.todayBadge, transform: nil))
-            ctx.setFillColor(p.accent)
-            ctx.fillPath()
+            let badge = drawTodayBadge(at: CGPoint(x: x + Theme.Space.xs, y: y + T.badgeTop), minSize: T.badge,
+                                       dateWidth: dateWidth, maxWidth: w - Theme.Space.s, p, ctx)
             dateX = badge.midX - dateWidth / 2
             right = badge.maxX
         }
@@ -227,24 +213,12 @@ extension TimelineRenderer {
             let cap = maxRows(row)
             for bar in bars where bar.row < cap {
                 guard let a = tileOf[bar.firstDay], let b = tileOf[bar.lastDay] else { continue }
-                let x = a.rect.minX + Theme.Space.xxs
-                let w = b.rect.maxX - a.rect.minX - 2 * Theme.Space.xxs
-                guard w >= Theme.Slots.minTick else { continue }
-                let rect = CGRect(x: x, y: a.rect.minY + Theme.Tiles.dateLine + CGFloat(bar.row) * Theme.Size.allDayRow,
-                                  width: w, height: Theme.Size.allDayBar)
                 let dim = !a.inMonth && !b.inMonth
                 if dim { ctx.setAlpha(Theme.Tiles.outsideAlpha) }
-                ctx.addPath(CGPath(roundedRect: rect, cornerWidth: min(Theme.Radius.allDay, w / 2),
-                                   cornerHeight: Theme.Radius.allDay, transform: nil))
-                ctx.setFillColor(bar.paint.fill(dark: p.isDark))
-                ctx.fillPath()
-                if w >= Theme.Row.textMinWidth {
-                    put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset,
-                        baseline: centredBaseline(rect, .captionStrong),
-                        maxWidth: w - 2 * Theme.Row.allDayTextInset, p.label, ctx)
-                }
+                drawAllDayBar(bar, minX: a.rect.minX, maxX: b.rect.maxX,
+                              y: a.rect.minY + Theme.Tiles.dateLine + CGFloat(bar.row) * Theme.Size.allDayRow,
+                              p, ctx, hits: &hits)
                 if dim { ctx.setAlpha(1) }
-                hits.append(HitRegion(rect: rect, eventID: bar.id))
             }
         }
     }
