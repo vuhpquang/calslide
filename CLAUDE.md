@@ -9,6 +9,7 @@ Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calsli
 - Calendars come from EventKit only (everything macOS syncs: iCloud, Google, Exchange, CalDAV, ICS).
   **Never write to the event store** — `ReadOnlyTests` greps `Sources/` for `save(`/`remove(`/`commit(`.
 - No network except app-shell's updater. Snapshots, README and portfolio images use fixture data only.
+- Design system: `DESIGN.md` (direction C "Horizon", tokens in `macos/Sources/CalSlide/DesignSystem/Theme.swift`). Read it before UI work.
 - Author/About strings follow the hub's `.claude/rules/app-shell.md` (app-shell kits in `macos/Vendor/app-shell`).
 
 ## Commands (from `macos/`)

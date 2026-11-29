@@ -12,6 +12,8 @@
 
 ## Global Constraints
 
+- **Look:** direction C "Horizon" (owner, 2026-11-29): `DESIGN.md` is binding for every UI task; tokens only from `DesignSystem/Theme.swift`.
+
 - Repo `vuhpquang/calslide` (public), branch `main`, macOS package in `macos/`, app-shell submodule at `macos/Vendor/app-shell`.
 - Bundle id `com.vuhpquang.calslide`; app name `CalSlide`; release tag `vX.Y.Z` marked Latest; asset `CalSlide.dmg`.
 - Signing identity `CalSlide Self-Signed`, backup `~/.config/calslide-signing/` (never committed, never printed).
@@ -151,8 +153,8 @@ Algorithm (not determined by the tests, decided here): each visible day gets wei
   - `@MainActor protocol EventSource: AnyObject { var access: CalendarAccess { get }; func requestAccess() async -> CalendarAccess; func calendars() -> [CalendarInfo]; func events(in range: Range<Date>) async -> [CalEvent]; var onChange: (@MainActor () -> Void)? { get set } }`
   - `EventKitSource` — `requestFullAccessToEvents`, `predicateForEvents(withStart:end:calendars:)` per call, `EKEventStoreChanged` → `onChange`; occurrence id = `"\(eventIdentifier ?? calendarItemIdentifier)@\(Int(startDate.timeIntervalSince1970))"`; attendees = `name ?? url.absoluteString` stripped of `mailto:`; meeting URL = `event.url` else first `https://` link in notes/location matching zoom.us, meet.google.com, teams.microsoft.com.
   - `FixtureSource(now: Date)` — 6 calendars across 3 sources (iCloud: Personal, Family; Google: Work, Team; Subscriptions: Holidays (all-day), Football), ~120 realistic events per month for ±13 months around `now`, deterministic (seeded generator), includes overlaps, an overnight event, multi-day all-day events. Titles realistic (e.g. "Design review", "Dentist", "Flight to Da Nang"), never "Event 1".
-  - `@MainActor @Observable final class CalendarStore { init(source: EventSource, indexer: DayIndexer, prefs: Prefs); private(set) var calendars: [CalendarInfo]; private(set) var access: CalendarAccess; func ensureLoaded(days: ClosedRange<Int>) /* month-granular cache, fetches missing months plus one span each side */; func dayEvents(_ day: Int) -> DayEvents /* hidden calendars filtered */; var selectedEventID: String? /* cleared when the event vanishes after a refetch */; private(set) var revision: Int /* bumps on any change, the canvas redraws on it */ }`
-  - `@MainActor @Observable final class Prefs { init(defaults: UserDefaults); var view: ViewMode (.timeline/.tiles), interaction: Interaction, interactionChosen: Bool, timeSlots: Bool, span: TimeSpan?, hiddenCalendars: Set<String>, hourStart: Int (0), hourEnd: Int (24), weekNumbers: Bool, sidebarVisible: Bool }` — keys `calslide.view`, `calslide.interaction`, `calslide.interactionChosen`, `calslide.timeSlots`, `calslide.span`, `calslide.hiddenCalendars`, `calslide.hourStart`, `calslide.hourEnd`, `calslide.weekNumbers`, `calslide.sidebarVisible`. Defaults: timeline, `interaction = reduceMotion ? .click : .slide` unless `interactionChosen`, timeSlots true, span = month containing today.
+  - `@MainActor @Observable final class CalendarStore { init(source: EventSource, indexer: DayIndexer, prefs: Prefs); private(set) var calendars: [CalendarInfo]; private(set) var access: CalendarAccess; func ensureLoaded(days: ClosedRange<Int>) /* month-granular cache, fetches missing months plus one span each side */; func dayEvents(_ day: Int) -> DayEvents /* hidden calendars filtered */; var selectedEventID: String? /* cleared when the event vanishes after a refetch */; private(set) var revision: Int /* bumps on any change, the canvas redraws on it */; func ensureYearLoaded(_ year: Int) /* for the overview band */; func busyHours(_ day: Int) -> Double /* timed hours of visible calendars, overlaps counted once each */; func allDayColor(_ day: Int) -> RGBA? /* colour of the first all-day event, nil if none */ }`
+  - `@MainActor @Observable final class Prefs { init(defaults: UserDefaults); var view: ViewMode (.timeline/.tiles), interaction: Interaction, interactionChosen: Bool, timeSlots: Bool, span: TimeSpan?, hiddenCalendars: Set<String>, hourStart: Int (0), hourEnd: Int (24), weekNumbers: Bool, sidebarVisible: Bool }` — keys `calslide.view`, `calslide.interaction`, `calslide.interactionChosen`, `calslide.timeSlots`, `calslide.span`, `calslide.hiddenCalendars`, `calslide.hourStart`, `calslide.hourEnd`, `calslide.weekNumbers`, `calslide.sidebarVisible`. Defaults: timeline, `interaction = reduceMotion ? .click : .slide` unless `interactionChosen`, **timeSlots false** (direction C, owner 2026-11-29: days stacked by default), span = month containing today.
 
 - [ ] **Step 1: Failing tests** (with a `StubSource` in the test target):
   - `testFetchesWholeMonthsOnce`: `ensureLoaded` twice for overlapping ranges → the stub sees each month range requested once.
@@ -166,7 +168,7 @@ Algorithm (not determined by the tests, decided here): each visible day gets wei
 - [ ] **Step 4:** `swift test` all green, `ReadOnlyTests` still green.
 - [ ] **Step 5:** Commit `feat(data): EventKit and fixture sources, cached calendar store, prefs`.
 
-### Task 6: DESIGN.md and the main window direction (owner picks)
+### Task 6: DESIGN.md and the main window direction (owner picks) — DONE: direction C, DESIGN.md + Theme.swift
 
 **Files:**
 - Create: `DESIGN.md` (template `.claude/templates/DESIGN.md`, passes `scripts/check-design-md.py`), `macos/Sources/CalSlide/DesignSystem/Theme.swift`
@@ -179,16 +181,17 @@ Algorithm (not determined by the tests, decided here): each visible day gets wei
 ### Task 7: Timeline canvas
 
 **Files:**
-- Create: `macos/Sources/CalSlide/Timeline/TimelineCanvas.swift` (NSView), `TimelineRenderer.swift` (draws into a `CGContext` from a value snapshot), `TimelineInput.swift` (scroll/pinch/keys/hover → model), `TimelineModel.swift`, `HoverCard.swift`, `EventDetailPopover.swift`, `TimelineRepresentable.swift`
+- Create: `macos/Sources/CalSlide/Timeline/OverviewBand.swift` (NSView: the year overview band of DESIGN.md §5 — one bar per day by `busyHours`, all-day mark by `allDayColor`, month labels, now tick, accent span outline; click/drag centres the span there), `macos/Sources/CalSlide/Timeline/TimelineCanvas.swift` (NSView), `TimelineRenderer.swift` (draws into a `CGContext` from a value snapshot), `TimelineInput.swift` (scroll/pinch/keys/hover → model), `TimelineModel.swift`, `HoverCard.swift`, `EventDetailPopover.swift`, `TimelineRepresentable.swift`
 - Test: `macos/Tests/CalSlideTests/TimelineModelTests.swift`
 
 **Interfaces:**
 - Consumes: `ColumnLayout`, `EventLayout`, `DetailLevel`, `CalendarStore`, `Prefs`, `Theme`.
-- Produces: `@MainActor @Observable final class TimelineModel { var span: TimeSpan; var hoverDay: Double?; var openDay: Int?; var progress: Double; func scroll(dx: Double, dy: Double, at x: Double, width: Double, precise: Bool); func magnify(_ m: Double, at x: Double, width: Double); func key(_ k: TimelineKey); func hover(x: Double?, width: Double); func click(x: Double, y: Double) -> ClickResult }`, `enum TimelineKey { case left, right, today, zoomIn, zoomOut, escape }`, `enum ClickResult { case none, toggledDay(Int), event(String) }`.
+- Produces: `@MainActor @Observable final class TimelineModel { var span: TimeSpan; var hoverDay: Double?; var openDay: Int?; var progress: Double; func scroll(dx: Double, dy: Double, at x: Double, width: Double, precise: Bool); func magnify(_ m: Double, at x: Double, width: Double); func key(_ k: TimelineKey); func hover(x: Double?, width: Double); func click(x: Double, y: Double) -> ClickResult; func overviewSelect(fraction: Double, year: Int) }`, `enum TimelineKey { case left, right, today, zoomIn, zoomOut, escape }`, `enum ClickResult { case none, toggledDay(Int), event(String) }`.
 
 Decided here: one `NSView` with `wantsLayer` and `layerContentsRedrawPolicy = .onSetNeedsDisplay`, drawn in `draw(_:)` from a snapshot struct; animation by `displayLink(target:selector:)` driving `progress` toward its target with a critically damped spring (duration token from `DESIGN.md`); the display link stops when settled. The header row (weekday + date) is drawn in the same pass from the same `[Column]`. Text via cached `NSAttributedString` lines per (string, width bucket). Input mapping exactly per spec goal 4: vertical scroll (any device) and pinch → zoom at pointer; horizontal scroll or Shift+wheel → pan; ←/→ page; T today; +/− zoom; Esc closes popover / open day.
 
 - [ ] **Step 1: Failing model tests:**
+  - `testOverviewClickCentersSpan`: `overviewSelect(fraction: 0.5, year: 2026)` → span centred on 2026-07-02, dayCount unchanged.
   - `testVerticalScrollZoomsAtPointer`: dy −10 at x = width/4 → dayCount shrinks, date under x unchanged.
   - `testHorizontalScrollPans`: dx 50 with width 1000 and 30 days → start moves by +1.5 days (sign: content follows fingers).
   - `testShiftWheelPans`: mouse wheel dy with shift → pan, not zoom.

@@ -1,0 +1,190 @@
+---
+name: CalSlide
+platform: macos
+appearance: light+dark
+tokens: macos/Sources/CalSlide/DesignSystem/Theme.swift
+design_doc: docs/superpowers/specs/2026-11-29-calslide-design.md
+dials:
+  variance: 5              # stock window, toolbar and Settings; the timeline itself is a custom canvas
+  motion: 6                # the slide is the product: days glide open; everything else is still
+  density: 6               # a month of days with their events at once, an agenda only in the open day
+fonts: system
+accent: "#0F7C74 / #3CC4B4"
+---
+
+# CalSlide design
+
+## 1. The look
+
+CalSlide is a standard macOS window whose content is one wide **strip of day columns**. Above it sits
+the **year overview** (direction C "Horizon", picked by the owner on 2026-11-29 from three interactive
+directions): a 46 pt band with one bar per day of the year. Bar height shows how busy the day is,
+months are labelled, days with an all-day event are marked, and an accent outline shows the visible span. Click or drag
+the band to jump.
+
+Below it the days show their events **stacked as lists by default** (time slots off). Move the
+pointer over a day and it glides open while its neighbours make room. The open day becomes a small
+**agenda card** with time, title and place. With time slots on, events sit at their hour instead.
+
+The colour comes from the user's calendars. CalSlide's own colour is **teal** (`#0F7C74` light,
+`#3CC4B4` dark), used only for today, the visible span outline and the selected toggles.
+
+Load-bearing ideas:
+
+1. **The slide is the hero.** Nothing else moves. Chrome stays native and quiet, so the motion of
+   the columns is what you notice.
+2. **Always know where you are in the year.** The overview band is always visible and shows the span
+   you are looking at.
+3. **Calendars are the colour.** Events use their calendar's colour as a tint with a solid stripe.
+   The accent never competes with them.
+4. **Detail follows width.** A column shows what fits: a full row, a title, a coloured tick, or a
+   density bar at year zoom.
+
+## 2. Identity and references
+
+The interaction is modelled on **Timeslide** (timeslide.io): its three toggles (View, Interaction,
+Time slots), the Slide and Click modes, zoom from a week to a year, and Reduce Motion selecting Click.
+Never copied from it: its name, icon, colours, layout or copy. The year overview band, the
+stacked-by-default days and the agenda card are CalSlide's own. Apple Calendar is the native
+reference for event popovers and calendar colours, which come from the system.
+
+## 3. Tokens
+
+All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
+
+| Role | Token | Light | Dark |
+|---|---|---|---|
+| Accent (today, span outline, selection) | `Theme.accent` | `#0F7C74` | `#3CC4B4` |
+| Text on accent | `Theme.onAccent` | `#FFFFFF` | `#06201D` |
+| Accent wash | `Theme.accentSoft` | `#DCEFEC` | `#173A36` |
+| Now line, overlap dot | `Theme.now` | `#E5484D` | `#FF6B6F` |
+| Weekend column tint | `Theme.weekend` | black 2.5 % | white 3 % |
+| Event fill | `Theme.eventFill(color)` | calendar colour at 18 % | calendar colour at 34 % |
+| Event stripe | calendar colour, solid, 3 pt | | |
+| Text | `NSColor.labelColor`, `.secondaryLabelColor`, `.tertiaryLabelColor` | system | system |
+| Lines | `NSColor.separatorColor` | system | system |
+| Open-day card | `NSColor.controlBackgroundColor` + separator stroke | system | system |
+
+| Spacing `Theme.Space` | xxs 2 · xs 4 · s 8 · m 12 · l 16 · xl 24 |
+|---|---|
+
+| Radius `Theme.Radius` | event 5 · allDay 4 · card 10 · todayBadge 7 |
+|---|---|
+
+| Size `Theme.Size` | overview 46 · header 50 · allDayRow 17 (max 3 rows) · stackedRow 20 · stackedRowTitle 18 · stackedTick 5 · agendaRow 34 · openDay 250 |
+|---|---|
+
+Detail thresholds (`DetailLevel`, core): full ≥ 120 pt, title ≥ 56, tick ≥ 6, otherwise density.
+
+## 4. Typography
+
+The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never fixed sizes:
+
+- **Weekday:** `.caption1`, tertiary.
+- **Date number:** `.title3` semibold; on today it is on-accent over a todayBadge.
+- **Event title:** `.caption1` semibold.
+- **Times:** `.caption1` with monospaced digits, secondary.
+- **Month labels** in the band: `.caption2` semibold, secondary.
+- **Toolbar title** ("December 2026"): `.headline`.
+
+## 5. Components
+
+- **Year overview band:**
+  - one bar per day, accent at 35–75 % opacity by busy hours (8 h = full)
+  - all-day mark: a 2 pt line under the day in the colour of its first all-day event
+  - month ticks and labels, and a now tick
+  - span outline: accent 1.5 pt, rounded 4
+  - click or drag centres the span there
+- **Day header:**
+  - weekday, plus the month when wide
+  - date number
+  - today = the number on an accent badge
+- **All-day row:** bars spanning their days in the tinted calendar colour, at most 3 rows.
+- **Stacked event row:**
+  - tinted fill, radius `event`, and a 3 pt stripe in the calendar colour
+  - full: time + title
+  - title: title only
+  - narrower: coloured ticks
+  - "+N more" when the column is full
+- **Timed event block (time slots on):** the same style, placed by hour, with lanes for overlaps.
+- **Overlap dot:** 3 pt radius `Theme.now` at the top-right of an event that overlaps another.
+- **Open-day agenda card:** the open column is drawn as a card (control background, separator stroke,
+  radius `card`). Its stacked rows grow to `agendaRow` and show the location on a second line.
+- **Hover card (Click mode):** a native popover-style panel listing the day's events.
+- **Event details:** an `NSPopover` with title, when, calendar, location, meeting link, notes, attendees,
+  a close button and "Open in Calendar".
+- **Toolbar:** native toolbar with the month title, ‹ Today ›, three segmented controls (Timeline |
+  Tiles, Slide | Click, Time slots) and zoom − +.
+- **Calendar sidebar:** stock `NavigationSplitView` sidebar of checkboxes grouped by account.
+- **app-shell:** About window, Settings shell (General, Calendars, Updates, About), updater, What's New.
+
+## 6. Layout and density
+
+- **Window:** default 1180 × 720, minimum 720 × 480.
+- **Vertical order:** toolbar, overview band (46), day header (50), all-day rows (0–3 × 17), events.
+- **Columns:** fill the width (`ColumnLayout`). The open day targets 250 pt and the falloff is
+  σ = 0.9 days in Slide. Click opens only the clicked day.
+- **Defaults:** a month is visible. Zoom runs 7…366 days.
+- **Sidebar:** hidden by default (⌘⌥S), standard width.
+- **Density 6:** the month view shows every event as at least a tick. The agenda card is the only
+  place with two-line rows.
+
+## 7. Depth, materials, glass
+
+The toolbar and sidebar use the system's own materials (Liquid Glass on macOS 26). The only custom
+depth is the open-day card's separator stroke. There are no shadows on events, and no glass inside
+the canvas.
+
+## 8. Motion
+
+- **The slide:** a critically damped approach of the focus position and open progress,
+  `Theme.Motion.slideResponse` = 0.2 s to settle, driven by the view's display link and stopped when
+  settled.
+- **Other timings:** the hover card appears after `Theme.Motion.hoverDelay` = 0.12 s. Zoom and pan
+  follow the input directly, with no animation.
+- **Reduce Motion:** the slide jumps straight to its end state. Click is the first-launch default.
+- Nothing else animates.
+
+## 9. States
+
+- **No access yet:** a calm centred panel in the canvas with "Allow access".
+- **Denied:** says what happened, with "Open Privacy Settings".
+- **No calendars:** "No calendars yet", plus how to add accounts in System Settings → Internet
+  Accounts.
+- **Empty day:** an empty column. The hover card says "No events".
+- **Loading a month:** the columns draw at once and events appear when the fetch lands, with no
+  spinner (fetches are fast and local).
+- **Long titles:** truncated with an ellipsis to the column width. Full text is in the popover.
+- **Many events:** "+N more" in stacked mode. Lanes narrow in time-slot mode.
+
+## 10. Do's and don'ts
+
+- Do keep every colour on a token or a system colour. Calendar colours come from EventKit.
+- Do draw the header and the columns from the same `[Column]` in one pass, so they can never drift.
+- Don't animate anything except the slide.
+- Don't put the accent on events.
+- Don't show real calendar data in snapshots.
+
+**Allowed exceptions:** none.
+
+## 11. Render recipe
+
+From `macos/`:
+
+```bash
+swift build
+CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
+# → /tmp/calslide-shots/<state>-{light,dark}.png:
+#   timeline-month-stacked, timeline-month-slots, timeline-slide-open, timeline-click-card,
+#   timeline-week, timeline-year, tiles, tiles-slide, detail-popover, access-denied,
+#   access-request, settings-{general,calendars,updates,about}, about
+CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
+```
+
+Snapshot runs use `FixtureSource` and a throwaway defaults domain. They never touch
+`/Applications/CalSlide.app`.
+
+## 12. Known gaps
+
+- Render not verified: no app UI exists yet (2026-11-29). Everything above is the picked direction C
+  of the interactive prototype, to be confirmed by the first `design-check`.
