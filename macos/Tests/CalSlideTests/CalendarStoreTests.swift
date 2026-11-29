@@ -276,6 +276,59 @@ final class CalendarStoreTests: XCTestCase {
         XCTAssertFalse(farPast.isEmpty, "covers 13 months back")
     }
 
+    /// On a daylight-saving day (New York, 2026-03-08 springs forward, 2026-11-01 falls back) the fixtures keep
+    /// their wall-clock times: the standup is at 9:30 every weekday, the gym at 6:30.
+    func testFixtureTimesHoldAcrossDaylightSaving() async {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let ny = DayIndexer(calendar: calendar)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12))!
+        let source = FixtureSource(now: now, calendar: calendar)
+        for (m, d) in [(3, 9), (11, 2)] {  // the Mondays after the change
+            let start = calendar.date(from: DateComponents(year: 2026, month: m, day: d - 1))!
+            let events = await source.events(in: start..<calendar.date(byAdding: .day, value: 2, to: start)!)
+            let standup = events.first { $0.title == "Standup" && ny.index(of: $0.start) == ny.index(of: start) + 1 }
+            XCTAssertNotNil(standup)
+            if let standup {
+                let c = calendar.dateComponents([.hour, .minute], from: standup.start)
+                XCTAssertEqual([c.hour, c.minute], [9, 30], "standup after the change on \(m)/\(d)")
+            }
+        }
+        // And on the change days themselves (Sundays): meal prep at 15:00.
+        for (m, d) in [(3, 8), (11, 1)] {
+            let start = calendar.date(from: DateComponents(year: 2026, month: m, day: d))!
+            let events = await source.events(in: start..<calendar.date(byAdding: .day, value: 1, to: start)!)
+            let prep = events.first { $0.title == "Meal prep" }
+            XCTAssertNotNil(prep)
+            if let prep { XCTAssertEqual(calendar.component(.hour, from: prep.start), 15, "meal prep on \(m)/\(d)") }
+        }
+    }
+
+    /// A trip's flights go where the trip goes; a trip by road has none.
+    func testFixtureTripFlightsMatchTheTrip() async {
+        let source = FixtureSource(now: date(2026, 12, 9, 10, 30), calendar: indexer.calendar)
+        let all = await source.events(in: date(2025, 11, 1)..<date(2028, 2, 1))
+        let trips = all.filter { $0.id.hasPrefix("fx-trip-") }
+        XCTAssertGreaterThan(trips.count, 20)
+        var seen = Set<String>()
+        for trip in trips {
+            guard let def = FixtureTrip.all.first(where: { $0.title == trip.title }) else {
+                XCTFail("unknown trip \(trip.title)"); continue
+            }
+            seen.insert(def.title)
+            let flights = all.filter {
+                $0.title.hasPrefix("Flight") && $0.start >= trip.start && $0.start < trip.end
+            }
+            if let airport = def.airport {
+                XCTAssertEqual(flights.map(\.title), ["Flight to \(def.destination)", "Flight home"], trip.title)
+                XCTAssertEqual(flights.last?.location, airport)
+            } else {
+                XCTAssertEqual(flights, [], "\(trip.title) is by road")
+            }
+        }
+        XCTAssertEqual(seen.count, FixtureTrip.all.count, "every trip shows up")
+    }
+
     func testMeetingLinkFindsKnownHostsOnly() {
         XCTAssertEqual(MeetingLink.find(in: "Join: https://meet.google.com/abc-defg-hij thanks")?.absoluteString,
                        "https://meet.google.com/abc-defg-hij")

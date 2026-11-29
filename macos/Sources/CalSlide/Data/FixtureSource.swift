@@ -45,6 +45,24 @@ final class FixtureSource: EventSource {
     ]
 }
 
+/// The second-Friday family trip: where it goes and, when it flies there, the airport home is from.
+struct FixtureTrip: Equatable {
+    let title: String
+    let destination: String
+    /// nil: a drive or a bus (no flights).
+    let airport: String?
+    let flightMinutes: Int
+
+    static let all: [FixtureTrip] = [
+        FixtureTrip(title: "Trip to Da Nang", destination: "Da Nang", airport: "Da Nang International Airport",
+                    flightMinutes: 80),
+        FixtureTrip(title: "Weekend in Vung Tau", destination: "Vung Tau", airport: nil, flightMinutes: 0),
+        FixtureTrip(title: "Trip to Phu Quoc", destination: "Phu Quoc", airport: "Phu Quoc International Airport",
+                    flightMinutes: 60),
+        FixtureTrip(title: "Camping in Da Lat", destination: "Da Lat", airport: nil, flightMinutes: 0),
+    ]
+}
+
 /// SplitMix64: tiny, fast, and the same on every machine.
 private struct SeededRandom {
     private var state: UInt64
@@ -98,12 +116,13 @@ private struct Generator {
     ]
 
     private static let extraSlots: [(hour: Int, minute: Int)] = [(10, 0), (10, 30), (13, 0), (13, 30), (15, 30), (16, 0), (16, 30)]
-    private static let trips = ["Trip to Da Nang", "Weekend in Vung Tau", "Trip to Hoi An", "Camping in Da Lat"]
 
     // MARK: Building blocks
 
+    /// The wall-clock time on that day: right on a daylight-saving day too (adding minutes to the start of the
+    /// day would put a 9:30 standup at 10:30 after the clocks spring forward).
     private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
-        indexer.calendar.date(byAdding: .minute, value: hour * 60 + minute, to: indexer.startOfDay(day))
+        indexer.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: indexer.startOfDay(day))
             ?? indexer.startOfDay(day)
     }
 
@@ -238,13 +257,17 @@ private struct Generator {
         if weekday == 6 && (15...21).contains(dom) {
             timed(day, &n, "fx-personal", "Night bus to Da Lat", (22, 30), minutes: 7 * 60, location: "Phuong Trang, Mien Dong station")
         }
-        // Second Friday: a three-day family trip (all-day, Fri–Sun) with the flights.
+        // Second Friday: a three-day family trip (all-day, Fri–Sun), with flights there and back when it flies.
+        let trip = FixtureTrip.all[month % FixtureTrip.all.count]
         if weekday == 6 && (8...14).contains(dom) {
-            allDay("fx-trip-\(day)", "fx-family", Self.trips[month % Self.trips.count], firstDay: day, days: 3)
-            timed(day, &n, "fx-family", "Flight to Da Nang", (7, 15), minutes: 80, location: "Tan Son Nhat, Terminal 1")
+            allDay("fx-trip-\(day)", "fx-family", trip.title, firstDay: day, days: 3)
+            if trip.airport != nil {
+                timed(day, &n, "fx-family", "Flight to \(trip.destination)", (7, 15), minutes: trip.flightMinutes,
+                      location: "Tan Son Nhat, Terminal 1")
+            }
         }
-        if weekday == 1 && (10...16).contains(dom) {
-            timed(day, &n, "fx-family", "Flight home", (18, 40), minutes: 80, location: "Da Nang International Airport")
+        if weekday == 1 && (10...16).contains(dom), let airport = trip.airport {
+            timed(day, &n, "fx-family", "Flight home", (18, 40), minutes: trip.flightMinutes, location: airport)
         }
         // A two-day conference every third month.
         if month % 3 == 1 && weekday == 4 && (22...28).contains(dom) {
