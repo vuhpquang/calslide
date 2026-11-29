@@ -228,6 +228,26 @@ Decided here: one `NSView` with `wantsLayer` and `layerContentsRedrawPolicy = .o
 - [ ] **Step 6:** Window frame autosave name `CalSlideMain`; `Prefs.span` saved on change (debounced 0.5 s).
 - [ ] **Step 7:** `swift build && swift test`; debug run with fixtures and with real EventKit (owner's machine, read-only) to confirm permission prompt and live update. Commit `feat(ui): window chrome, sidebar, settings, menus`.
 
+### Task 9b: Owner tweaks — today highlight, accent colour, in-calendar hour range, more settings
+
+Spec goals 14–17 (owner, 2026-11-29).
+
+**Files:**
+- Create: `macos/Sources/CalSlide/Settings/AppearancePane.swift`, `macos/Sources/CalSlide/DesignSystem/AccentChoice.swift`
+- Modify: `App/Prefs.swift`, `DesignSystem/Theme.swift`, `Timeline/TimelineRenderer.swift`, `Timeline/TilesRenderer.swift`, `Timeline/TimelineInput.swift`, `Timeline/TimelineModel.swift`, `Timeline/OverviewBand.swift`, `Settings/GeneralPane.swift`, `App/CalSlideApp.swift`, `App/AppShell+CalSlide.swift`, `UI/Snapshot.swift`, `DESIGN.md`
+- Test: `Tests/CalSlideTests/PrefsTests.swift`, `TimelineModelTests.swift`, new `AccentChoiceTests.swift`
+
+**Interfaces / decisions:**
+- New Prefs keys (persisted, decode with defaults): `calslide.today.border` (true), `calslide.today.background` (true), `calslide.today.badge` (true), `calslide.accent` (String: preset id `teal`|`blue`|`indigo`|`orange`|`pink`|`graphite`|`system`, or `custom:#RRGGBB`; default `teal`), `calslide.firstWeekday` (0 = system, 1 = Sunday, 2 = Monday, 7 = Saturday), `calslide.timeFormat` (`system`|`h12`|`h24`), `calslide.shadeWeekends` (true), `calslide.showOverview` (true), `calslide.launchShows` (`thisMonth`|`lastPlace`, default `lastPlace`).
+- `enum AccentChoice { static func parse(_:) ; func colors() -> (light: NSColor, dark: NSColor) }`: presets have a light and a dark value (teal = the DESIGN.md pair); custom derives dark by raising lightness so contrast on the dark window background ≥ 3:1; `system` = `NSColor.controlAccentColor`. `Theme.accent` / `onAccent` / `accentSoft` resolve from the current choice (dynamic NSColor reading a main-actor current value); every palette cache invalidates when the accent changes (redraw).
+- Today highlight: border = `Theme.Size.todayBorder` (1.5 pt) accent stroke around today's column (Timeline, inset by the card radius, rounded `Radius.card`) and today's tile (Tiles); background = accent at `Theme.todayWashAlpha` (light 0.07 / dark 0.14) under the events; badge = the existing date badge (when off, the date is drawn in accent colour, semibold). All three combine; with all off, today is only the accent date colour.
+- In-calendar hour range (Timeline and Tiles with time slots on): two handles (capsules `Theme.Size.hourHandle` 28×6 pt) in the hour gutter at the top and bottom of the range; drag vertically → `prefs.hourStart/hourEnd` in whole hours, clamped 0…24, end − start ≥ 4; cursor `resizeUpDown`; live redraw; double-click a handle → 0–24. Keyboard alternative: View menu "Hour Range" submenu (Earlier Start ⌥↑, Later Start ⌥↓, Earlier End ⌥⇧↑, Later End ⌥⇧↓, Reset). Model: `TimelineModel.dragHourHandle(_ which: HourHandle, toY: Double, height: Double)`, `resetHourRange()`.
+- Settings: panes become General (default interaction, on launch shows, first day of week, time format, hour range From/To, week numbers), **Appearance** (accent colour: preset swatches row + custom ColorPicker + System; Today: Border, Background, Date badge; Shade weekends; Show year overview), Calendars, Updates, About. AppIdentity accent = teal (About/Settings links).
+- First day of week feeds `MonthGrid` and the week numbers (override `indexer.firstWeekday` via a parameter, keep ONE `DayIndexer`). Time format feeds every time label (event times, hour labels, popovers).
+- Tests first: Prefs round-trip of every new key + defaults; `AccentChoice.parse` (presets, `custom:#1E90FF`, garbage → teal) and dark-contrast rule; hour-handle drag (snaps to hours, ≥ 4 h, clamps, double-click reset); launchShows `thisMonth` ignores a saved span; first weekday Monday vs Sunday changes `MonthGrid` first column.
+- Snapshot adds `settings-appearance`, `today-styles` (border+background+badge on, light + dark), `accent-orange`, `hour-handles`. One design-check render of each touched view in light + dark.
+- Commit: `feat(ui): today highlight, accent colour, in-calendar hour range, more settings`.
+
 ### Task 10: Snapshot mode, polish, design check
 
 **Files:**

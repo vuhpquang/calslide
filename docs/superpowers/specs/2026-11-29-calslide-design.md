@@ -84,6 +84,13 @@ Platforms: **macOS first**. Android follows as phase 2, with its own short spec 
     - an App Depot catalog entry
     - a portfolio entry
 
+## Owner additions (2026-11-29, after trying the first build)
+
+14. **Today stands out more**, each part switchable in Settings → Appearance: a border around today's column/tile, a background wash, and the date badge.
+15. **Accent colour is the owner's choice:** presets plus a custom colour, and "System accent". Default stays teal.
+16. **Time-slot range is adjustable in the calendar itself:** with time slots on, drag the top/bottom of the hour range to change the start/end hour (whole hours, at least 4 h); double-click a handle resets to 0–24. The same values as Settings → General.
+17. **More settings:** first day of week (System/Monday/Sunday/Saturday), time format (System/12-hour/24-hour), shade weekends, show the year overview, on launch show (this month / where I left off).
+
 ## Non-goals (v1)
 
 - Creating, editing, deleting or dragging events, and quick entry. Editing happens in Apple Calendar.
