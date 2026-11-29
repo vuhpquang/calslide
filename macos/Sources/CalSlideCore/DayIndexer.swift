@@ -4,6 +4,16 @@ import Foundation
 public struct DayIndexer: Sendable {
     public let calendar: Calendar
     private let epoch: Date
+    private let cache = StartCache()
+
+    /// Day starts never change for a given calendar, and layout asks for the same ~400 of them on every
+    /// refresh, so they are remembered (shared by copies of the indexer).
+    private final class StartCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var starts: [Int: Date] = [:]
+        func get(_ day: Int) -> Date? { lock.lock(); defer { lock.unlock() }; return starts[day] }
+        func set(_ day: Int, _ date: Date) { lock.lock(); starts[day] = date; lock.unlock() }
+    }
 
     public init(calendar: Calendar) {
         self.calendar = calendar
@@ -19,8 +29,11 @@ public struct DayIndexer: Sendable {
     }
 
     public func startOfDay(_ day: Int) -> Date {
+        if let hit = cache.get(day) { return hit }
         let d = calendar.date(byAdding: .day, value: day, to: epoch) ?? epoch
-        return calendar.startOfDay(for: d)
+        let start = calendar.startOfDay(for: d)
+        cache.set(day, start)
+        return start
     }
 
     public func dayRange(_ day: Int) -> Range<Date> {

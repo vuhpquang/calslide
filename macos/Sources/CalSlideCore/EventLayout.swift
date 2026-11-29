@@ -8,8 +8,14 @@ public struct DayEvents: Sendable {
     /// The day's real span when `bucket` already knows it (saves calendar calls in `timedFrames`).
     let range: Range<Date>?
 
+    /// `timed` is sorted here (start ascending, longer first), so lanes never depend on input order.
     public init(day: Int, allDay: [CalEvent], timed: [CalEvent]) {
-        self.init(day: day, allDay: allDay, timed: timed, range: nil)
+        let sorted = timed.sorted {
+            if $0.start != $1.start { return $0.start < $1.start }
+            if $0.end != $1.end { return $0.end > $1.end }
+            return $0.id < $1.id
+        }
+        self.init(day: day, allDay: allDay, timed: sorted, range: nil)
     }
 
     init(day: Int, allDay: [CalEvent], timed: [CalEvent], range: Range<Date>?) {
@@ -62,19 +68,7 @@ public enum EventLayout {
         let count = days.count
         var starts: [Date] = []
         starts.reserveCapacity(count + 1)
-        // Midnight to midnight: a day is 24 h unless the UTC offset changes inside it, so only those
-        // days (DST) need a calendar call.
-        let tz = indexer.calendar.timeZone
-        starts.append(indexer.startOfDay(days.lowerBound))
-        for _ in 0..<count {
-            let prev = starts[starts.count - 1]
-            let guess = prev.addingTimeInterval(86400)
-            if tz.secondsFromGMT(for: prev) == tz.secondsFromGMT(for: guess) {
-                starts.append(guess)
-            } else {
-                starts.append(indexer.calendar.startOfDay(for: prev.addingTimeInterval(36 * 3600)))
-            }
-        }
+        for d in days.lowerBound...(days.upperBound + 1) { starts.append(indexer.startOfDay(d)) }
 
         /// Offset of the day containing `t` within `days`, or nil when before the range; clamped after it.
         func offset(_ t: Date) -> Int? {

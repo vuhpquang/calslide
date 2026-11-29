@@ -52,6 +52,55 @@ final class EventLayoutTests: XCTestCase {
         XCTAssertEqual(by.count, 3)
     }
 
+    func testBucketRangesMatchCalendarInTrickyZones() {
+        for id in ["Europe/Berlin", "America/Santiago", "America/Havana", "Africa/Cairo"] {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = TimeZone(identifier: id)!
+            let indexer = DayIndexer(calendar: c)
+            let first = indexer.index(of: c.date(from: DateComponents(year: 2026, month: 1, day: 1))!)
+            let days = first...(first + 364)
+            var events: [CalEvent] = []
+            for d in days {
+                let s = indexer.startOfDay(d).addingTimeInterval(5 * 3600 + 60)  // inside day d in every zone
+                events.append(CalEvent(id: "e\(d)", calendarID: "c", title: "", start: s,
+                                       end: s.addingTimeInterval(1800), isAllDay: false, location: nil,
+                                       notes: nil, url: nil, attendees: [], externalID: nil))
+            }
+            let by = EventLayout.bucket(events, days: days, indexer: indexer)
+            XCTAssertEqual(by.count, days.count, id)
+            for e in events {
+                let d = indexer.index(of: e.start)
+                XCTAssertEqual(by[d]?.timed.map(\.id), [e.id], "\(id) day \(d)")
+                XCTAssertEqual(by[d]?.range, indexer.dayRange(d), "\(id) day \(d)")
+            }
+        }
+    }
+
+    func testEventEndingAtMidnightStaysInOneDay() {
+        let e = ev("m", date(2026, 5, 10, 22), date(2026, 5, 11))
+        let d = ix.index(of: date(2026, 5, 10))
+        let by = EventLayout.bucket([e], days: d...(d + 1), indexer: ix)
+        XCTAssertEqual(by[d]?.timed.map(\.id), ["m"])
+        XCTAssertNil(by[d + 1])
+    }
+
+    func testZeroLengthEventOnItsStartDayOnly() {
+        let e = ev("z", date(2026, 5, 11), date(2026, 5, 11))
+        let d = ix.index(of: date(2026, 5, 11))
+        let by = EventLayout.bucket([e], days: (d - 1)...(d + 1), indexer: ix)
+        XCTAssertEqual(by[d]?.timed.map(\.id), ["z"])
+        XCTAssertNil(by[d - 1])
+        XCTAssertNil(by[d + 1])
+    }
+
+    func testDayEventsSortsUnsortedInput() {
+        let a = ev("A", date(2026, 5, 10, 9), date(2026, 5, 10, 10))
+        let b = ev("B", date(2026, 5, 10, 9), date(2026, 5, 10, 12))
+        let d = ix.index(of: date(2026, 5, 10))
+        let de = DayEvents(day: d, allDay: [], timed: [a, b])
+        XCTAssertEqual(de.timed.map(\.id), ["B", "A"])
+    }
+
     func testLanes() {
         let a = ev("A", date(2026, 5, 10, 9), date(2026, 5, 10, 11))
         let b = ev("B", date(2026, 5, 10, 10), date(2026, 5, 10, 12))

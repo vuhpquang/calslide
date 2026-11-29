@@ -53,7 +53,6 @@ final class PerfTests: XCTestCase {
         #else
         let budget = 2.0
         #endif
-        print("PERF median ms: \(median) all: \(times)")
-        XCTAssertLessThan(median, budget)
+        XCTAssertLessThan(median, budget, "median \(median) ms, runs \(times)")
     }
 }
