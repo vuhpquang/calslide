@@ -215,4 +215,61 @@ final class TimelineModelTests: XCTestCase {
         model.span = TimeSpan(start: Double(day(2026, 1, 1)), dayCount: 366)
         XCTAssertFalse(model.title.contains("December"))
     }
+
+    // MARK: Fix round 1
+
+    /// Opens day 9008 in Slide and returns a pointer x well inside its (warped) column, far from where the
+    /// linear layout would put that date.
+    private func openSlide(_ model: TimelineModel) -> Double {
+        model.hover(x: 280, width: 1000)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        let column = model.columns(width: 1000).first { $0.day == 9008 }!
+        return column.x + column.width * 0.75
+    }
+
+    func testSlideZoomKeepsTheOpenDayUnderThePointer() {
+        let model = evenModel()
+        let x = openSlide(model)
+        XCTAssertEqual(model.day(at: x, width: 1000), 9008)
+        model.scroll(dx: 0, dy: -1000, at: x, width: 1000, precise: true)
+        XCTAssertEqual(model.span.dayCount, 7, "zoomed all the way in")
+        XCTAssertEqual(model.day(at: x, width: 1000), 9008, "zoom in moved the open day")
+        model.scroll(dx: 0, dy: 1200, at: x, width: 1000, precise: true)
+        XCTAssertGreaterThan(model.span.dayCount, 120)
+        XCTAssertEqual(model.day(at: x, width: 1000), 9008, "zoom out moved the open day")
+        model.magnify(0.3, at: x, width: 1000)
+        XCTAssertEqual(model.day(at: x, width: 1000), 9008, "pinch moved the open day")
+        model.key(.zoomIn)
+        XCTAssertEqual(model.day(at: x, width: 1000), 9008, "+ moved the open day")
+    }
+
+    func testClickWhileDetailsOpenOnlyClosesThem() {
+        prefs.interaction = .click
+        let model = evenModel()
+        model.selectedEventID = "e1"
+        XCTAssertEqual(model.click(x: 500, y: 300), .none)
+        XCTAssertNil(model.selectedEventID)
+        XCTAssertNil(model.openDay, "the click that dismisses the details must not open a day")
+        XCTAssertEqual(model.click(x: 500, y: 300), .toggledDay(9015))
+    }
+
+    func testSlideFreezesWhileDetailsAreOpen() {
+        let model = evenModel()
+        let x = openSlide(model)
+        model.hitRegions = [HitRegion(rect: CGRect(x: x - 5, y: 100, width: 10, height: 20), eventID: "e1")]
+        XCTAssertEqual(model.click(x: x, y: 110), .event("e1"))
+        let focus = model.focus
+        model.hover(x: 900, width: 1000)  // the pointer heads for the popover over another day
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.focus, focus)
+        model.hover(x: nil, width: 1000)  // or leaves the canvas for it
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 1)
+        XCTAssertEqual(model.cardDay, 9008)
+
+        model.selectedEventID = nil  // closed: the slide follows the pointer again
+        model.hover(x: nil, width: 1000)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 0)
+    }
 }

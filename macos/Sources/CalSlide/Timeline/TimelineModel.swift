@@ -168,11 +168,18 @@ final class TimelineModel {
         zoom(by: exp(-m), at: x, width: width)
     }
 
+    /// Zooms at `x`. While a day is slid open the layout is warped, so `x / width` is not the date under
+    /// the pointer: anchor on the open day's date instead, which keeps it (and the pointer on it) in place.
     func zoom(by factor: Double, at x: Double, width: Double) {
         guard width > 0 else { return }
         self.width = width
-        span = span.zoomed(by: factor, anchor: x / width)
+        span = span.zoomed(by: factor, anchor: zoomAnchor(default: x / width))
         closeCards()
+    }
+
+    private func zoomAnchor(default linear: Double) -> Double {
+        guard let focus, progress > 0 else { return linear }
+        return (focus - span.start) / span.dayCount
     }
 
     func key(_ k: TimelineKey) {
@@ -180,8 +187,8 @@ final class TimelineModel {
         case .left: span = span.paged(-1); closeCards()
         case .right: span = span.paged(1); closeCards()
         case .today: goToToday()
-        case .zoomIn: span = span.zoomed(by: Tuning.keyZoom, anchor: 0.5); closeCards()
-        case .zoomOut: span = span.zoomed(by: 1 / Tuning.keyZoom, anchor: 0.5); closeCards()
+        case .zoomIn: span = span.zoomed(by: Tuning.keyZoom, anchor: zoomAnchor(default: 0.5)); closeCards()
+        case .zoomOut: span = span.zoomed(by: 1 / Tuning.keyZoom, anchor: zoomAnchor(default: 0.5)); closeCards()
         case .escape:
             if selectedEventID != nil {
                 selectedEventID = nil
@@ -199,9 +206,11 @@ final class TimelineModel {
         closeCards()
     }
 
-    /// Pointer moved to `x` (nil = left the canvas).
+    /// Pointer moved to `x` (nil = left the canvas). In Slide, the slide holds still while an event's
+    /// details are open, so the popover stays attached to its event as the pointer heads for it.
     func hover(x: Double?, width: Double) {
         self.width = width
+        if interaction == .slide && selectedEventID != nil { return }
         guard let x, let day = day(at: x, width: width) else {
             hoverDay = nil
             hoverCardDay = nil
@@ -228,7 +237,11 @@ final class TimelineModel {
             selectedEventID = hit.eventID
             return .event(hit.eventID)
         }
-        selectedEventID = nil
+        if selectedEventID != nil {
+            // The click that dismisses the details does only that.
+            selectedEventID = nil
+            return .none
+        }
         guard interaction == .click, let day = day(at: x, width: width) else { return .none }
         setOpenDay(openDay == day ? nil : day)
         hoverCardDay = nil
