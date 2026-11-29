@@ -36,6 +36,13 @@ final class OverviewBand: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// `.onSetNeedsDisplay` doesn't redraw on resize (window resize, the sidebar opening or closing).
+    override func setFrameSize(_ newSize: NSSize) {
+        let resized = newSize != frame.size
+        super.setFrameSize(newSize)
+        if resized { needsDisplay = true }
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         cachedPalette = nil
