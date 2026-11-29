@@ -12,7 +12,13 @@ public struct DayIndexer: Sendable {
         private let lock = NSLock()
         private var starts: [Int: Date] = [:]
         func get(_ day: Int) -> Date? { lock.lock(); defer { lock.unlock() }; return starts[day] }
-        func set(_ day: Int, _ date: Date) { lock.lock(); starts[day] = date; lock.unlock() }
+        /// Bounded: cleared when full (a year of layout touches ~400 entries).
+        func set(_ day: Int, _ date: Date) {
+            lock.lock()
+            defer { lock.unlock() }
+            if starts.count >= 4096 { starts.removeAll(keepingCapacity: true) }
+            starts[day] = date
+        }
     }
 
     public init(calendar: Calendar) {
