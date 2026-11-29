@@ -1,0 +1,54 @@
+// Data/EventSource.swift — where events come from: EventKit in the app, fixtures in snapshots and tests.
+// Sources are read-only: nothing here or behind it ever writes to a calendar.
+import CalSlideCore
+import Foundation
+
+enum CalendarAccess: Sendable {
+    case notDetermined
+    case denied
+    case granted
+}
+
+@MainActor
+protocol EventSource: AnyObject {
+    var access: CalendarAccess { get }
+    func requestAccess() async -> CalendarAccess
+    /// Empty unless access is granted.
+    func calendars() -> [CalendarInfo]
+    /// Every event (occurrence) overlapping `range`, from all calendars.
+    func events(in range: Range<Date>) async -> [CalEvent]
+    /// Called when calendars or events changed outside the app (sync, another app, access granted).
+    var onChange: (@MainActor () -> Void)? { get set }
+}
+
+enum DataSourceChoice {
+    /// Fixtures when `CALSLIDE_FIXTURES=1` or a snapshot run (`CALSLIDE_SNAPSHOT`), else the real calendars.
+    @MainActor
+    static func make(now: Date) -> EventSource {
+        let env = ProcessInfo.processInfo.environment
+        if env["CALSLIDE_FIXTURES"] == "1" || env["CALSLIDE_SNAPSHOT"] != nil {
+            return FixtureSource(now: now)
+        }
+        return EventKitSource()
+    }
+}
+
+/// Finds a video-meeting link (Zoom, Google Meet, Teams) in free text such as notes or a location.
+enum MeetingLink {
+    static let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com"]
+
+    static func find(in text: String?) -> URL? {
+        guard let text, text.contains("https://") else { return nil }
+        var rest = text[...]
+        while let r = rest.range(of: "https://") {
+            let tail = rest[r.lowerBound...]
+            let end = tail.firstIndex { $0.isWhitespace || "<>\"'()[]".contains($0) } ?? tail.endIndex
+            if let url = URL(string: String(tail[..<end])), let host = url.host?.lowercased(),
+               hosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+                return url
+            }
+            rest = tail[r.upperBound...]
+        }
+        return nil
+    }
+}
