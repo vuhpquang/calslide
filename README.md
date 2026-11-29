@@ -1,16 +1,53 @@
 # CalSlide
 
-Slide through your whole calendar at a glance. CalSlide shows a week, a month or a whole year as a
-row of day columns; the day under your pointer opens up to show its events while its neighbours make
-room. It reads every calendar your Mac already syncs (iCloud, Google, Exchange/Outlook, CalDAV,
-subscribed calendars) and never changes them.
+Slide through your whole calendar at a glance. CalSlide shows a week, a month or a whole year as one
+row of day columns. Move the pointer over a day and it slides open into a small agenda while its
+neighbours make room. A year overview along the top shows how busy every day is; click it to jump.
 
-macOS 26 or later. Android is planned.
+It reads every calendar your Mac already syncs — iCloud, Google, Exchange/Outlook, CalDAV and
+subscribed calendars — and never changes them.
+
+![CalSlide's month timeline with one day slid open](docs/images/timeline-light.png)
+
+![The Tiles view in Dark Mode, the hovered day grown into an agenda](docs/images/tiles-dark.png)
+
+## What it does
+
+- **Slide or Click.** Days glide open under the pointer, or stay still until you click one.
+- **Zoom from a week to a year** with the trackpad, the scroll wheel or `+` / `−`; swipe sideways (or
+  `←` / `→`) to move through time, `T` for today.
+- **Timeline or Tiles.** A strip of days, or a classic month grid.
+- **Time slots on or off.** Events at their exact hour, or stacked as a list. Drag the top or bottom of
+  the hour range to show only the hours you care about.
+- **Today stands out** with a border, a wash and a date badge — each one optional.
+- **Your colors.** Pick an accent color; events keep their calendar colors. Light and Dark Mode.
+- **Choose which calendars show** from the sidebar (`⌥⌘S`) or Settings.
+
+![Settings → Appearance](docs/images/settings-appearance.png)
+
+## Install
+
+Download `CalSlide.dmg` from the [latest release](https://github.com/vuhpquang/calslide/releases/latest)
+and drag CalSlide to Applications, or install it from App Depot. CalSlide is not notarized: the first
+time, open it from System Settings → Privacy & Security → Open Anyway. It asks once for access to your
+calendars and updates itself from this repository's releases.
+
+macOS 26 or later. An Android version is planned.
 
 ## Privacy
 
-CalSlide only reads your calendars, on your Mac. Nothing is uploaded anywhere; the only network
-request is the update check against this repository's GitHub releases.
+CalSlide only reads your calendars, on your Mac. It never creates, edits or deletes an event, and
+nothing is uploaded anywhere; the only network request is the update check against this repository's
+GitHub releases. The screenshots above use made-up calendars.
+
+## Building
+
+```bash
+cd macos
+swift build && swift test
+CALSLIDE_FIXTURES=1 swift run CalSlide     # run on made-up calendars
+./build.sh                                  # signed CalSlide.app + CalSlide.dmg in macos/build/
+```
 
 ---
 

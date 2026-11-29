@@ -37,8 +37,46 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
 
 ## Layout
 
-- `macos/Sources/CalSlideCore` — pure: day indexing, zoom/pan, column/event/tile layout (Foundation only).
-- `macos/Sources/CalSlide` — the app: `App/` (scenes, app-shell glue, defaults), data sources, views.
+- `macos/Sources/CalSlideCore` — pure: `DayIndexer` (day 0 = 2001-01-01 in the calendar's zone; keep ONE
+  instance per app, it caches day starts), `TimeSpan` (zoom/pan, 7…366 days), `ColumnLayout` /
+  `SlideWeighting` (the slide), `TileLayout` / `MonthGrid`, `EventLayout` (bucketing, lanes, overlaps,
+  all-day rows), `HourRange` (≥ 4 h), `DetailLevel`.
+- `macos/Sources/CalSlide` — the app:
+  - `App/` — scenes, `AppEnvironment` (the one indexer/prefs/store/timeline), `Prefs` (every `calslide.*`
+    key; persisted raw values are a file format), `ViewCommands`, app-shell glue, `Bench`.
+  - `Data/` — `EventSource` (`EventKitSource` read-only, `FixtureSource`; `DataSourceChoice` picks fixtures
+    under `CALSLIDE_FIXTURES=1` / `CALSLIDE_SNAPSHOT`), `CalendarStore` (month cache, hidden calendars,
+    busy hours for the year band, selection).
+  - `Timeline/` — `TimelineModel` (input → span/hover/open day/spring), `TimelineCanvas` (one NSView, display
+    link only while moving), `TimelineRenderer` (+ the shared drawing pieces), `OverviewBand`,
+    `HoverCard`, `EventDetailPopover`.
+  - `Tiles/` — `TilesCanvas` (a `TimelineCanvas` subclass) and `TilesRenderer`, the month grid.
+  - `UI/` — window, toolbar items, sidebar, access states, Settings panes, `Snapshot`.
+  - `DesignSystem/` — `Theme` tokens, `AccentChoice`.
+
+## Gotchas
+
+- Calendars permission (TCC) and in-app updates both pin the designated requirement of
+  **"CalSlide Self-Signed"** (sha1 `d6c26e67…05e5`, `macos/scripts/release-requirement.txt`). Backup:
+  `~/.config/calslide-signing/` (never commit, never print the password). Recreate only with
+  `macos/scripts/make-signing-identity.sh` on a new Mac by importing the backup, never a new cert.
+- Not notarized: first launch from a downloaded DMG needs Privacy & Security → Open Anyway.
+- Debug builds use the defaults suite `com.vuhpquang.calslide.debug`; snapshot runs a throwaway suite;
+  tests use their own suites. Never point tests at `CalSlideDefaults.store`.
+- `ReadOnlyTests` greps for `.save(` / `.remove(` / `.commit(` on lines mentioning a store — name things
+  so innocent code doesn't trip it.
+
+## Releasing
+
+```bash
+cd macos
+DRY_RUN=1 INSTALL=1 scripts/release.sh X.Y.Z               # preview in /Applications, nothing committed
+INSTALL=1 scripts/release.sh X.Y.Z /abs/path/notes.md      # bump, test, build, verify signer, tag vX.Y.Z, push, GitHub release (Latest, CalSlide.dmg), install
+PUBLISH=0 INSTALL=1 scripts/release.sh X.Y.Z /abs/notes.md # office: commit + tag locally only
+```
+
+Then from the hub: `scripts/depot-publish.sh calslide` (must print `published`) and bump the pointer
+`chore: bump calslide submodule (CalSlide X.Y.Z)`. Android (phase 2) will tag `android-vX.Y.Z`, not Latest.
 
 GitNexus can't parse Swift; don't run `npx gitnexus analyze` in this repo.
 In the hub, bump the pointer with `git add projects/calslide` and commit `chore: bump calslide submodule`.
