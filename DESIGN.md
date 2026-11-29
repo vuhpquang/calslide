@@ -66,6 +66,7 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Event fill | `Theme.eventFill(color)` | calendar colour at 18 % | calendar colour at 34 % |
 | Event stripe | calendar colour, solid, 3 pt | | |
 | Text | `NSColor.labelColor`, `.secondaryLabelColor`, `.tertiaryLabelColor` | system | system |
+| Canvas secondary / tertiary text | `Theme.readableText(_:on:)`: the system colour made just opaque enough for 4.5:1 on the canvas, weekend wash, today's background and card; tertiary never stronger than secondary; `Theme.secondaryText` is the same for SwiftUI text on the canvas (the access states) | ≈ black 55 % | ≈ white 55 % |
 | Lines | `NSColor.separatorColor` | system | system |
 | Open-day card | `NSColor.controlBackgroundColor` + separator stroke | system | system |
 
@@ -103,8 +104,8 @@ Canvas layout groups (all in `Theme.swift`; positions are on the 2/4/8 scale whe
 | Group | What it holds |
 |---|---|
 | `Theme.Header` | header tiers by column width (full ≥ 24 · short weekday ≥ 44 · weekday + month ≥ 176 · compact ≥ 15 · else sparse labels 32 apart), text insets (8, tight 2), baselines and badge positions inside the 50 pt header, today bar |
-| `Theme.Row` | event rows: column inset 3, row gap 2 / tick gap 1, text inset 4 after the stripe, time→title gap 8, end inset 4 (12 with an overlap dot), dot inset 6, min widths (dot 16, text 32, hit 6), agenda top 4, all-day top 2 / text inset 6 |
-| `Theme.Slots` | time-slot blocks: lane gap 2, tick inset 1, min block 16 / tick 2, title from 14 pt tall, second line from 28, hour guides every 6 h (3 h for ranges ≤ 12 h) dashed 2/4, hour labels 12 tall with 4 padding on an 85 % canvas backdrop |
+| `Theme.Row` | event rows: column inset 3, row gap 2 / tick gap 1, text inset 4 after the stripe, time→title gap 8, end inset 4 (12 with an overlap dot), dot inset 6, min widths (dot 16, text 32, hit 6), agenda top 4, all-day top 2 / text inset 6; a truncated text keeps ≥ 3 characters before its ellipsis or isn't drawn (`truncatedMinCharacters`) |
+| `Theme.Slots` | time-slot blocks: lane gap 2, tick inset 1, min block 16 / tick 2, Timeline ticks ≥ 8 × 8 pt tinted with a stripe (`tintedTickMinWidth/Height`), title from 14 pt tall, second line from 28, hour guides every 6 h (3 h for ranges ≤ 12 h) dashed 2/4, hour labels 12 tall with 4 padding on an 85 % canvas backdrop |
 | `Theme.Density` | year zoom: one bar per day, 96 pt at 8 busy hours, min 2 |
 | `Theme.Overview` | the band: busy scale (8 h), bar alpha 35–75 %, insets, bar gap/min width, all-day mark, month ticks/labels, now tick |
 | `Theme.Tiles` | Tiles view: weekday strip 24 (baseline 16), open row/column scale 1.7, tile date line 26 (baseline 18, inset 6), today badge 22 × 22 at 3, all-day rows kept per week 2 (the open tile's week: 3), other months' content at 45 %, the open tile's hour rail 6 + label gap 6 |
@@ -115,7 +116,7 @@ Detail thresholds (`DetailLevel`, core): full ≥ 120 pt, title ≥ 56, tick ≥
 
 The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never fixed sizes:
 
-- **Weekday:** `.caption1`, tertiary.
+- **Weekday:** `.caption1`, tertiary (the canvas's readable tertiary, ≥ 4.5:1).
 - **Date number:** `.title3` semibold; on today it is on-accent over a todayBadge.
 - **Event title:** `.caption1` semibold.
 - **Times:** `.caption1` with monospaced digits, secondary.
@@ -143,7 +144,8 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   - **Background:** today's column/tile in the accent at `todayWashAlpha` (7 % / 14 %), composited over the
     canvas (or the weekend wash) into one opaque colour, under the card and the events. None at year zoom.
   - **Date badge:** the accent badge above. With all three off, today is only its date in the accent.
-- **All-day row:** bars spanning their days in the tinted calendar colour, at most 3 rows.
+- **All-day row:** bars spanning their days in the tinted calendar colour, at most 3 rows. A title that can't
+  keep 3 characters before its ellipsis isn't drawn ("C…" says nothing; the bar alone does).
 - **Density bar (year zoom):** one bar per day in the accent at 35–75 % by busy hours (as in the band),
   hanging from the top of the event area, 96 pt at 8 h. With time slots on, the busy spans sit at their
   hours instead. No calendar colours at this width: they would only be confetti.
@@ -152,8 +154,11 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   - full: time + title
   - title: title only
   - narrower: coloured ticks
-  - "+N more" when the column is full
-- **Timed event block (time slots on):** the same style, placed by hour, with lanes for overlaps.
+  - "+N more" when the column is full; a day squeezed down to ticks shows as many ticks as fit instead of a
+    lone "+N more", so a busy day never looks empty
+- **Timed event block (time slots on):** the same style, placed by hour, with lanes for overlaps. In the
+  Timeline a block too narrow for text (a month's ≈ 38 pt columns) keeps the tint and stripe without text, so a
+  month reads as calm tints, not a barcode; under 8 pt wide or tall it is a solid tick at 60 % / 75 %.
 - **Hour handles (time slots on):** two accent capsules (`hourHandle` 28 × 6, fully rounded) at the first
   and last hour of the range, `Space.xs` in from the leading edge of the hour gutter (the canvas's first
   `hourGutter` 44 pt; in Tiles the open tile's), each with its hour beside it on the hour-label backdrop
@@ -173,7 +178,8 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   on its own line; a tile squeezed by the slide falls back to coloured ticks, so a busy day never looks
   empty). Time slots on: events by hour inside the tile as coloured ticks (an hour is too short
   for a title), and the open tile becomes a time-anchored agenda: a thin hour rail with each event's time
-  + title beside its block, pushed down so labels never overlap. The open tile (Slide: hovered, its row
+  + title beside its block, pushed down so labels never overlap. Each label is an event row (tint + stripe in
+  the calendar colour), so it pairs with its block on the rail by colour even when pushed below it. The open tile (Slide: hovered, its row
   and column grow with the same spring; Click: clicked) is the agenda card.
 - **Hover card (Click mode):** a native popover-style panel listing the day's events.
 - **Event details:** an `NSPopover` with title, when, calendar, location, meeting link, notes, attendees,
@@ -189,7 +195,8 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   Settings → Calendars is the same `CalendarList` in a grouped form.
 - **Access states:** replace the year band and the canvas: a left-aligned column (`statePanel` wide)
   centred in the canvas, a `.title` SF Symbol (`calendar`, `calendar.badge.exclamationmark` when
-  denied), a `.title3` semibold line, a secondary explanation and one prominent button.
+  denied), a `.title3` semibold line, an explanation in `Theme.secondaryText` (≥ 4.5:1) and one prominent
+  button.
 - **View menu:** Timeline ⌘1, Tiles ⌘2 (checkmarked), Switch to Click/Slide ⌘⇧I, Time Slots ⌘⇧T
   (checkmarked), Hour Range ▸ (Earlier Start ⌥↑, Later Start ⌥↓, Earlier End ⌥⇧↑, Later End ⌥⇧↓, Reset to
   Whole Day; each disabled at its limit and while time slots are off; a move that lengthens the range is
@@ -270,30 +277,47 @@ From `macos/`:
 swift build
 CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 # → /tmp/calslide-shots/<state>-{light,dark}.png:
-#   timeline-month-stacked, timeline-month-slots, timeline-slide-open, timeline-click-card,
-#   timeline-week, timeline-year, tiles, tiles-slide, tiles-slots, today-styles (border + background +
-#   badge, two weeks), today-no-badge, accent-orange (slide open), hour-handles (time slots 8–20, handles
-#   shown), hour-handles-tiles, detail-popover, hover-card,
-#   window, window-sidebar, access-request, access-denied, no-calendars,
-#   settings-{general,appearance,calendars,updates,about}; plus menus.txt (the View menu, submenus included,
-#   in three states)
+#   canvas (1180 × 668, the window's content): timeline-month-stacked, timeline-month-slots,
+#   timeline-slide-open, timeline-click-card, timeline-week, timeline-year, tiles, tiles-slide, tiles-slots,
+#   today-styles (border + background + badge, two weeks), today-no-badge, accent-orange (slide open),
+#   hour-handles (time slots 8–20, handles shown), hour-handles-tiles;
+#   at their fitting size: detail-popover, hover-card, about (checked to be 420 pt wide: never collapsed);
+#   chrome: window-toolbar (1180 × 52), window-sidebar, access-request, access-denied, no-calendars,
+#   settings-{general,appearance,calendars,updates,about} (720 × 500);
+#   plus menus.txt (the View menu, submenus included, in three states)
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```
 
 Snapshot runs use `FixtureSource` and a throwaway defaults domain. They never touch
-`/Applications/CalSlide.app`. Whole windows (`window*`, access states, `settings-*`) are real windows parked
-one pixel on screen below everything and captured with `screencapture -l`, so they need Screen Recording
-for the terminal; they render as inactive windows (greyed toolbar, untinted controls).
+`/Applications/CalSlide.app`. Everything is drawn **offscreen** with `cacheDisplay` (it works with the screen
+locked and needs no Screen Recording grant), in a window that reports itself key so controls draw active.
+What can't draw into a cached bitmap is laid out from the same views instead (`UI/SnapshotViews.swift`):
+
+- the native toolbar (Liquid Glass) → `window-toolbar`: the toolbar's own item views in their order, without
+  the glass;
+- the split view's glass sidebar → `window-sidebar`: `CalendarSidebar` beside the year band and canvas;
+- the Settings sidebar's selection (a black capsule when cached) → the shell's `sidebarRow` style marks the
+  selected page with the system's unemphasized selection colour (snapshot only);
+- the About icon of a bare `.build` binary → `Sources/CalSlide/Resources/AppIcon.png` from the checkout.
 
 ## 12. Known gaps
 
-- Timeline renders (month stacked/slots, slide open, click open day, week, year, details, hover card)
-  were checked light + dark when the canvas was built (2026-11-29), tiles (plain, slide open, time slots
-  with today open) when Tiles was built (2026-11-29); the window chrome, sidebar, access states and Settings
-  when they were built (2026-11-29). The full `design-check` loop runs in Task 10.
-- Window renders show an inactive window: the selected segments' accent and the prominent buttons'
-  colour are only visible in the real app. A bare `.build/debug` binary has no bundle, so the About pane
-  shows a generic icon and "Version 0.0.0 (0)"; the built `.app` shows the real ones.
+- Full `design-check` loop (Task 10, 2026-11-29): every state above, light + dark, three rounds; fixed:
+  calm tinted ticks in the month time-slot view, ticks instead of a lone "+N more" in squeezed tiles, the
+  Tiles agenda labels paired with their rail blocks, no "C…" titles, canvas secondary/tertiary text raised to
+  4.5:1, fixture trips matching their flights.
+- Offscreen renders differ from the live window in a few native details: segmented controls and switches
+  draw their "on" state grey (the app isn't active), the toolbar shows its items without the glass, the
+  Settings sidebar's selection is a stand-in. The real look is checked in the preview install.
+- app-shell's About links render in the system link blue, not the accent `AppIdentity.calSlide` passes
+  (`Link` ignores `.tint` here); an app-shell matter, not CalSlide's. A bare `.build` binary shows
+  "Version 0.0.0 (0)"; the built `.app` shows the real version.
+- Days outside the month in Tiles keep their content at 45 % on purpose (like Calendar's faded days), so that
+  text is below 4.5:1; their dates use the readable tertiary.
+- Hour labels sit on an 85 % canvas backdrop over the events: legible, but their contrast depends on the block
+  behind them.
+- In the compact header tier, the month's name under the 1st's date runs into the next column (a deliberate
+  marker, as before).
 - The sidebar's width is SwiftUI's standard and isn't saved separately (spec goal 11 asks for it).
 - Tiles with time slots on is a time map: with the default 0–24 h range an hour is ~4 pt in a tile, so
   only the open tile shows titles. A narrower hour range in Settings gives more room.
@@ -301,10 +325,9 @@ for the terminal; they render as inactive windows (greyed toolbar, untinted cont
   card's content is rendered on its own as `hover-card`.
 - At month zoom (≈38 pt columns) the stacked days show coloured ticks, as in the prototype; titles appear
   as a day slides open.
-- Task 9b renders (today styles, no badge, orange accent, hour handles in Timeline and Tiles, Settings →
-  Appearance and General) were checked light + dark on 2026-11-29. The handles' hover, drag, double-click,
-  cursor and tooltip, the live re-tint of the toolbar, the custom colour panel and the system accent
-  following System Settings can only be tried in the running app (preview install).
+- The handles' hover, drag, double-click, cursor and tooltip, the live re-tint of the toolbar, the custom
+  colour panel and the system accent following System Settings can only be tried in the running app
+  (preview install).
 - The System accent swatch shows the system accent's current colour, so with the default blue it looks
   like the Blue preset; the divider before it and its tooltip tell them apart.
 - In Slide mode the Timeline's hour gutter lies over the first visible column: moving to the handles opens
