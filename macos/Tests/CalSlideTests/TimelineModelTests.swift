@@ -272,4 +272,29 @@ final class TimelineModelTests: XCTestCase {
         for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
         XCTAssertEqual(model.progress, 0)
     }
+
+    // MARK: Details closing from the popover
+
+    /// The popover closes itself (its close button, an outside click, Esc inside it) by clearing the selection,
+    /// with no hover event following: the slide must still follow where the pointer went while it was frozen.
+    func testClosingDetailsReleasesTheSlide() {
+        let model = evenModel()
+        let x = openSlide(model)
+        model.hitRegions = [HitRegion(rect: CGRect(x: x - 5, y: 100, width: 10, height: 20), eventID: "e1")]
+        XCTAssertEqual(model.click(x: x, y: 110), .event("e1"))
+        model.hover(x: nil, width: 1000)  // the pointer left the canvas for the popover
+        model.selectedEventID = nil  // the popover closed itself; no hover event follows
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 0, "the slide stayed frozen after the details closed")
+        XCTAssertNil(model.focus)
+
+        let y = openSlide(model)
+        XCTAssertEqual(model.click(x: y, y: 110), .event("e1"))
+        model.hover(x: 900, width: 1000)  // the pointer moved to another day while frozen
+        let underPointer = model.day(at: 900, width: 1000)  // in the layout the release sees
+        XCTAssertNotEqual(underPointer, model.cardDay)
+        model.selectedEventID = nil
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.cardDay, underPointer, "the slide didn't follow the pointer")
+    }
 }

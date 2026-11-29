@@ -84,9 +84,10 @@ extension TimelineCanvas {
         }
     }
 
-    /// After a pan, a zoom or closing the details the pointer may sit over a different day: follow it.
+    /// After a pan, a zoom or closing the details the pointer may sit over a different day, or have left the
+    /// canvas: follow it.
     func refreshHover() {
-        if let pointer { model.hover(x: Double(pointer.x), width: Double(bounds.width)) }
+        model.hover(x: pointer.map { Double($0.x) }, width: Double(bounds.width))
         startAnimatingIfNeeded()
     }
 

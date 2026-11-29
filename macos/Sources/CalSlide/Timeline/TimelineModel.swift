@@ -61,6 +61,9 @@ final class TimelineModel {
     /// Event rectangles from the last drawn frame, for clicks.
     @ObservationIgnored var hitRegions: [HitRegion] = []
 
+    /// Slide: the last pointer position reported while the details held the slide still (nil inside = the
+    /// pointer left the canvas). Replayed when the details close, whichever way they close.
+    @ObservationIgnored private var heldHover: Double??
     @ObservationIgnored private var focusTarget: Double?
     @ObservationIgnored private var progressTarget: Double = 0
     @ObservationIgnored private var focusVelocity = 0.0
@@ -84,9 +87,17 @@ final class TimelineModel {
     var today: Int { indexer.index(of: clock()) }
 
     /// The event whose details popover is open (kept on the store, which drops it when the event goes).
+    /// Clearing it releases a slide the details held still, at wherever the pointer went meanwhile (the
+    /// popover can close itself with no pointer event following: its close button, an outside click, Esc).
     var selectedEventID: String? {
         get { calendars.selectedEventID }
-        set { calendars.selectedEventID = newValue }
+        set {
+            calendars.selectedEventID = newValue
+            if newValue == nil, let held = heldHover {
+                heldHover = nil
+                hover(x: held, width: width)
+            }
+        }
     }
 
     /// The day drawn as the open agenda card: the opened day (Click) or the focused day once the slide is
@@ -210,7 +221,10 @@ final class TimelineModel {
     /// details are open, so the popover stays attached to its event as the pointer heads for it.
     func hover(x: Double?, width: Double) {
         self.width = width
-        if interaction == .slide && selectedEventID != nil { return }
+        if interaction == .slide && selectedEventID != nil {
+            heldHover = .some(x)
+            return
+        }
         guard let x, let day = day(at: x, width: width) else {
             hoverDay = nil
             hoverCardDay = nil
@@ -262,6 +276,7 @@ final class TimelineModel {
 
     func setInteraction(_ interaction: Interaction) {
         prefs.interaction = interaction
+        heldHover = nil
         openDay = nil
         hoverCardDay = nil
         focus = nil
