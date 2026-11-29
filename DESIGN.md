@@ -83,6 +83,7 @@ Canvas layout groups (all in `Theme.swift`; positions are on the 2/4/8 scale whe
 | `Theme.Slots` | time-slot blocks: lane gap 2, tick inset 1, min block 16 / tick 2, title from 14 pt tall, second line from 28, hour guides every 6 h (3 h for ranges ≤ 12 h) dashed 2/4, hour labels 12 tall with 4 padding on an 85 % canvas backdrop |
 | `Theme.Density` | year zoom: one bar per day, 96 pt at 8 busy hours, min 2 |
 | `Theme.Overview` | the band: busy scale (8 h), bar alpha 35–75 %, insets, bar gap/min width, all-day mark, month ticks/labels, now tick |
+| `Theme.Tiles` | Tiles view: weekday strip 24 (baseline 16), open row/column scale 1.7, tile date line 26 (baseline 18, inset 6), today badge 22 × 21 at 3, all-day rows kept per week 2 (the open tile's week: 3), other months' content at 45 %, the open tile's hour rail 6 + label gap 6 |
 
 Detail thresholds (`DetailLevel`, core): full ≥ 120 pt, title ≥ 56, tick ≥ 6, otherwise density.
 
@@ -123,6 +124,14 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
 - **Overlap dot:** 3 pt radius `Theme.now` at the top-right of an event that overlaps another.
 - **Open-day agenda card:** the open column is drawn as a card (control background, separator stroke,
   radius `card`). Its stacked rows grow to `agendaRow` and show the location on a second line.
+- **Tiles (month grid):** one month as weeks × 7 under a strip of weekday names, separator lines between
+  tiles, the weekend wash, and per tile: the date (`.title3` semibold; today on the accent badge; the
+  month's short name beside the 1st; days of other months tertiary with their content at 45 %), the week's
+  all-day bars spanning their days, then the day's events as stacked rows (detail by tile width, "+N more"
+  on its own line). Time slots on: events by hour inside the tile as coloured ticks (an hour is too short
+  for a title), and the open tile becomes a time-anchored agenda: a thin hour rail with each event's time
+  + title beside its block, pushed down so labels never overlap. The open tile (Slide: hovered, its row
+  and column grow with the same spring; Click: clicked) is the agenda card.
 - **Hover card (Click mode):** a native popover-style panel listing the day's events.
 - **Event details:** an `NSPopover` with title, when, calendar, location, meeting link, notes, attendees,
   a close button and "Open in Calendar".
@@ -189,7 +198,7 @@ swift build
 CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 # → /tmp/calslide-shots/<state>-{light,dark}.png:
 #   timeline-month-stacked, timeline-month-slots, timeline-slide-open, timeline-click-card,
-#   timeline-week, timeline-year, tiles, tiles-slide, detail-popover, hover-card, access-denied,
+#   timeline-week, timeline-year, tiles, tiles-slide, tiles-slots, detail-popover, hover-card, access-denied,
 #   access-request, settings-{general,calendars,updates,about}, about
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```
@@ -200,8 +209,11 @@ Snapshot runs use `FixtureSource` and a throwaway defaults domain. They never to
 ## 12. Known gaps
 
 - Timeline renders (month stacked/slots, slide open, click open day, week, year, details, hover card)
-  were checked light + dark when the canvas was built (2026-11-29); tiles, access states, Settings and
-  About are not built yet. The full `design-check` loop runs in Task 10.
+  were checked light + dark when the canvas was built (2026-11-29), tiles (plain, slide open, time slots
+  with today open) when Tiles was built (2026-11-29); access states, Settings and About are not built yet.
+  The full `design-check` loop runs in Task 10.
+- Tiles with time slots on is a time map: with the default 0–24 h range an hour is ~4 pt in a tile, so
+  only the open tile shows titles. A narrower hour range in Settings gives more room.
 - `timeline-click-card` shows the opened day only: an `NSPopover` can't render offscreen, so the hover
   card's content is rendered on its own as `hover-card`.
 - At month zoom (≈38 pt columns) the stacked days show coloured ticks, as in the prototype; titles appear

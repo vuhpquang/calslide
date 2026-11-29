@@ -61,6 +61,13 @@ struct MainWindowContent: View {
                         .help("Next")
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Picker("View", selection: Binding(
+                        get: { env.prefs.view },
+                        set: { env.timeline.setView($0) })) {
+                        Text("Timeline").tag(ViewMode.timeline)
+                        Text("Tiles").tag(ViewMode.tiles)
+                    }
+                    .pickerStyle(.segmented)
                     Picker("Interaction", selection: Binding(
                         get: { env.prefs.interaction },
                         set: { env.timeline.setInteraction($0) })) {

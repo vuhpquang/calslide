@@ -18,15 +18,18 @@ Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calsli
 swift build && swift test
 CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide          # offscreen renders on fixtures (DESIGN.md §11)
 CALSLIDE_FIXTURES=1 swift run CalSlide                                 # debug run on fixture calendars
-swift build -c release && CALSLIDE_BENCH=1 .build/release/CalSlide     # timeline frame bench (fixtures)
+swift build -c release && CALSLIDE_BENCH=1 .build/release/CalSlide     # timeline + tiles frame bench (fixtures)
 ```
 
 ## Performance
 
 The slide must hold 120 Hz: a timeline frame (frame build + draw) has an 8.3 ms p95 budget.
-`CALSLIDE_BENCH=1` sweeps the open day across a 31-day month (120 steps × 3) at 1180 × 622 pt, 2×, and
-prints p50/p95. Release build, 2026-11-29 (Apple silicon): **stacked p50 2.6 ms / p95 3.1 ms; time slots
-p50 3.5 ms / p95 4.1 ms**; the frame build is ~0.02 ms (everything per-day is cached per store revision).
+`CALSLIDE_BENCH=1` sweeps the open day across a 31-day month (120 steps × 3) at 1180 × 622 pt, 2×, then
+the open tile across the month grid row by row, and prints p50/p95. Release build, 2026-11-29 (Apple
+silicon): **timeline stacked p50 2.6 ms / p95 3.2 ms; time slots p50 3.4 ms / p95 4.3 ms; tiles stacked
+p50 5.3 ms / p95 5.8 ms; tiles time slots p50 2.5 ms / p95 2.8 ms**; the frame build is ~0.02 ms (everything
+per-day is cached per store revision). Tiles stacked costs most: ~35 tiles of text whose truncation
+changes as the slide resizes them (truncated lines are cached per 2 pt width bucket).
 What it cost before: translucent fills over full-height columns (the weekend wash) dominated at 6–7 ms
 p95; the palette now pre-composites it into an opaque colour. Keep large fills opaque. The palette is
 resolved once per appearance and each calendar's fill/tick colours once per store revision.

@@ -1,6 +1,6 @@
-// Timeline/TimelineData.swift — builds the renderer's `TimelineFrame` from the model, the store and the
-// prefs. Everything that doesn't change while the pointer slides (bucketed events, overlaps, time-slot
-// frames, header strings, all-day rows) is cached per store revision, so a frame only lays out columns.
+// Timeline/TimelineData.swift — builds the renderer's `TimelineFrame` (and Tiles' `TilesFrame`) from the
+// model, the store and the prefs. Everything that doesn't change while the pointer slides (bucketed events,
+// overlaps, time-slot frames, header strings, all-day rows) is cached per store revision, so a frame only lays out columns.
 import AppKit
 import CalSlideCore
 
@@ -21,6 +21,8 @@ final class TimelineData {
     private var hourLabels: [Int: String] = [:]
     private var allDayKey: ClosedRange<Int>?
     private var allDayCache: (bars: [AllDayItem], rows: Int) = ([], 0)
+    /// Tiles: all-day rows per week, by the week's first day.
+    private var weekAllDay: [Int: (bars: [AllDayItem], rows: Int)] = [:]
     private let timeFormatter: DateFormatter
     private(set) var timeWidth: CGFloat = 0
 
@@ -38,12 +40,7 @@ final class TimelineData {
     /// The frame for the current state at `size`.
     func frame(size: CGSize, text: TextCache) -> TimelineFrame {
         refreshIfNeeded()
-        if timeWidth == 0 {
-            // The widest start time this locale prints (e.g. "22:58" or "10:58 PM").
-            let sample = indexer.calendar.date(bySettingHour: 22, minute: 58, second: 0, of: indexer.startOfDay(0))
-                ?? indexer.startOfDay(0)
-            timeWidth = ceil(text.width(timeFormatter.string(from: sample), .time))
-        }
+        measureTimeWidth(text)
         let columns = model.columns(width: Double(size.width))
         let slots = prefs.timeSlots
         var days: [Int: DayContent] = [:]
@@ -57,17 +54,33 @@ final class TimelineData {
         let visible = (columns.first?.day ?? 0)...(columns.last?.day ?? 0)
         let allDay = allDayBars(visible)
         let today = model.today
-        var nowFraction: Double?
-        if slots {
-            let now = model.clock()
-            let start = hourDate(hours.lowerBound, of: today), end = hourDate(hours.upperBound, of: today)
-            let f = now.timeIntervalSince(start) / end.timeIntervalSince(start)
-            if f >= 0 && f <= 1 { nowFraction = f }
-        }
-        return TimelineFrame(size: size, columns: columns, today: today, nowFraction: nowFraction,
+        return TimelineFrame(size: size, columns: columns, today: today, nowFraction: slots ? nowFraction(today) : nil,
                              cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
                              headers: headerMap, days: days, allDay: allDay.bars, allDayRows: allDay.rows,
                              timeWidth: timeWidth, hourLabels: slots ? hourLabelStrings() : [:])
+    }
+
+    /// Tiles: the frame for the current state at `size` (the month grid under its weekday names).
+    func tilesFrame(size: CGSize, text: TextCache) -> TilesFrame {
+        refreshIfNeeded()
+        measureTimeWidth(text)
+        let tiles = model.tiles(size: size)
+        let slots = prefs.timeSlots
+        var days: [Int: DayContent] = [:]
+        var headerMap: [Int: DayHeader] = [:]
+        days.reserveCapacity(tiles.count)
+        headerMap.reserveCapacity(tiles.count)
+        for t in tiles {
+            days[t.day] = content(t.day, slots: slots)
+            headerMap[t.day] = header(t.day)
+        }
+        let weeks = model.monthGrid.weeks
+        let allDay = weeks.map { week in weekAllDayBars(week[0]...week[week.count - 1]) }
+        let today = model.today
+        return TilesFrame(size: size, tiles: tiles, today: today, cardDay: model.cardDay, timeSlots: slots,
+                          weekNumbers: prefs.weekNumbers, nowFraction: slots ? nowFraction(today) : nil,
+                          headers: headerMap, days: days, allDay: allDay.map(\.bars), allDayRows: allDay.map(\.rows),
+                          timeWidth: timeWidth, hours: hours)
     }
 
     /// A calendar's paint (grey when the calendar is unknown).
@@ -89,6 +102,22 @@ final class TimelineData {
 
     func timeString(_ date: Date) -> String { timeFormatter.string(from: date) }
 
+    /// The widest start time this locale prints (e.g. "22:58" or "10:58 PM"), measured once.
+    private func measureTimeWidth(_ text: TextCache) {
+        guard timeWidth == 0 else { return }
+        let sample = indexer.calendar.date(bySettingHour: 22, minute: 58, second: 0, of: indexer.startOfDay(0))
+            ?? indexer.startOfDay(0)
+        timeWidth = ceil(text.width(timeFormatter.string(from: sample), .time))
+    }
+
+    /// Now within the hour range of `today` (0…1), nil outside it.
+    private func nowFraction(_ today: Int) -> Double? {
+        let now = model.clock()
+        let start = hourDate(hours.lowerBound, of: today), end = hourDate(hours.upperBound, of: today)
+        let f = now.timeIntervalSince(start) / end.timeIntervalSince(start)
+        return f >= 0 && f <= 1 ? f : nil
+    }
+
     // MARK: Caches
 
     private func refreshIfNeeded() {
@@ -101,6 +130,7 @@ final class TimelineData {
         contents.removeAll(keepingCapacity: true)
         slotContents.removeAll(keepingCapacity: true)
         allDayKey = nil
+        weekAllDay.removeAll(keepingCapacity: true)
         paints = [:]
         for c in calendars.calendars {
             paints[c.id] = EventPaint(CGColor(srgbRed: c.color.r, green: c.color.g, blue: c.color.b, alpha: c.color.a))
@@ -148,6 +178,20 @@ final class TimelineData {
 
     private func allDayBars(_ visible: ClosedRange<Int>) -> (bars: [AllDayItem], rows: Int) {
         if allDayKey == visible { return allDayCache }
+        allDayCache = buildAllDay(visible)
+        allDayKey = visible
+        return allDayCache
+    }
+
+    private func weekAllDayBars(_ week: ClosedRange<Int>) -> (bars: [AllDayItem], rows: Int) {
+        if let hit = weekAllDay[week.lowerBound] { return hit }
+        if weekAllDay.count > 400 { weekAllDay.removeAll(keepingCapacity: true) }
+        let built = buildAllDay(week)
+        weekAllDay[week.lowerBound] = built
+        return built
+    }
+
+    private func buildAllDay(_ visible: ClosedRange<Int>) -> (bars: [AllDayItem], rows: Int) {
         var seen = Set<String>()
         var events: [CalEvent] = []
         for d in visible {
@@ -161,9 +205,7 @@ final class TimelineData {
                               lastDay: b.lastDay, row: b.row)
         }
         let rows = (bars.map(\.row).max() ?? -1) + 1
-        allDayKey = visible
-        allDayCache = (items, rows)
-        return allDayCache
+        return (items, rows)
     }
 
     private func hourDate(_ hour: Int, of day: Int) -> Date {

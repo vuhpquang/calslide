@@ -297,4 +297,147 @@ final class TimelineModelTests: XCTestCase {
         for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
         XCTAssertEqual(model.cardDay, underPointer, "the slide didn't follow the pointer")
     }
+
+    // MARK: Tiles
+
+    private func month(_ model: TimelineModel) -> [Int?] { [model.monthGrid.month.year, model.monthGrid.month.month] }
+
+    /// 1000 × 600 pt canvas.
+    private let tilesSize = CGSize(width: 1000, height: 600)
+
+    func testTilesArrowsMoveByMonth() {
+        let model = makeModel()
+        model.setView(.tiles)
+        XCTAssertEqual(month(model), [2026, 12])
+        model.key(.left)
+        XCTAssertEqual(month(model), [2026, 11])
+        model.key(.right)
+        model.key(.right)
+        XCTAssertEqual(month(model), [2027, 1])
+        model.key(.today)
+        XCTAssertEqual(month(model), [2026, 12])
+
+        // From the last days of a long month into a short one, and back.
+        model.setView(.timeline)
+        model.span = TimeSpan(start: Double(day(2027, 1, 21)), dayCount: 21)  // middle: Jan 31
+        model.setView(.tiles)
+        XCTAssertEqual(month(model), [2027, 1])
+        model.key(.right)
+        XCTAssertEqual(month(model), [2027, 2])
+        model.key(.right)
+        XCTAssertEqual(month(model), [2027, 3])
+        model.key(.left)
+        model.key(.left)
+        model.key(.left)
+        XCTAssertEqual(month(model), [2026, 12])
+    }
+
+    func testTilesZoomDisabled() {
+        let model = makeModel()
+        model.setView(.tiles)
+        let span = model.span
+        model.key(.zoomIn)
+        model.key(.zoomOut)
+        model.scroll(dx: 0, dy: -400, at: 500, width: 1000, precise: true)
+        model.scroll(dx: 0, dy: 3, at: 500, width: 1000, precise: false)
+        model.magnify(0.5, at: 500, width: 1000)
+        XCTAssertEqual(model.span, span)
+        XCTAssertEqual(month(model), [2026, 12])
+    }
+
+    func testSwitchingViewsKeepsMonth() {
+        let model = makeModel()
+        let midMarch = TimeSpan(start: Double(day(2026, 3, 5)), dayCount: 21)  // middle: March 15
+        model.span = midMarch
+        model.setView(.tiles)
+        XCTAssertEqual(prefs.view, .tiles)
+        XCTAssertEqual(month(model), [2026, 3])
+        XCTAssertEqual(model.visibleSpan, TimeSpan(start: Double(day(2026, 3, 1)), dayCount: 31),
+                       "the overview band outlines the month")
+        XCTAssertEqual(model.overviewYear, 2026)
+        model.setView(.timeline)
+        XCTAssertEqual(model.span, midMarch)
+        XCTAssertEqual(model.visibleSpan, midMarch)
+
+        // A month moved in Tiles is where Timeline comes back to.
+        model.setView(.tiles)
+        model.key(.right)
+        model.setView(.timeline)
+        let middle = Int((model.span.start + model.span.dayCount / 2).rounded(.down))
+        XCTAssertEqual(indexer.components(middle).month, 4)
+        XCTAssertEqual(model.span.dayCount, 21)
+    }
+
+    func testTilesSwipeMovesOneMonthPerGesture() {
+        let model = makeModel()
+        model.setView(.tiles)
+        model.beginScrollGesture()
+        for _ in 0..<20 { model.scroll(dx: 15, dy: 0, at: 500, width: 1000, precise: true) }
+        XCTAssertEqual(month(model), [2027, 1], "a swipe (with its momentum) moves one month")
+        model.beginScrollGesture()
+        model.scroll(dx: -5, dy: 0, at: 500, width: 1000, precise: true)
+        XCTAssertEqual(month(model), [2027, 1], "a nudge doesn't move")
+        for _ in 0..<10 { model.scroll(dx: -15, dy: 0, at: 500, width: 1000, precise: true) }
+        XCTAssertEqual(month(model), [2026, 12])
+        model.scroll(dx: 0, dy: -1, at: 500, width: 1000, precise: false, shift: true)
+        XCTAssertEqual(month(model), [2026, 11], "a Shift+wheel notch moves one month")
+    }
+
+    func testTilesSlideGrowsTheHoveredTile() {
+        let model = makeModel()
+        model.setView(.tiles)
+        let dec10 = day(2026, 12, 10)
+        let even = model.tiles(size: tilesSize)
+        let tile = even.first { $0.day == dec10 }!
+        XCTAssertEqual(even.map(\.rect.minY).min()!, Theme.Tiles.weekdayHeader, accuracy: 1e-9,
+                       "tiles sit below the weekday header")
+        XCTAssertEqual(even.map(\.rect.maxY).max()!, 600, accuracy: 1e-9)
+        model.hover(at: CGPoint(x: tile.rect.midX, y: tile.rect.midY), size: tilesSize)
+        XCTAssertTrue(model.isAnimating)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 1)
+        XCTAssertEqual(model.cardDay, dec10)
+        let open = model.tiles(size: tilesSize).first { $0.day == dec10 }!
+        XCTAssertGreaterThan(open.rect.width, tile.rect.width * 1.4)
+        XCTAssertGreaterThan(open.rect.height, tile.rect.height * 1.4)
+
+        // To the next tile: the focus glides there (it doesn't jump).
+        let next = model.tiles(size: tilesSize).first { $0.day == dec10 + 1 }!
+        model.hover(at: CGPoint(x: next.rect.midX, y: next.rect.midY), size: tilesSize)
+        _ = model.step(dt: 1.0 / 120)
+        XCTAssertTrue(model.isAnimating)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.cardDay, dec10 + 1)
+
+        model.hover(at: nil, size: tilesSize)
+        for _ in 0..<60 { _ = model.step(dt: 1.0 / 120) }
+        XCTAssertEqual(model.progress, 0)
+        XCTAssertNil(model.cardDay)
+        XCTAssertEqual(model.tiles(size: tilesSize).map(\.rect), even.map(\.rect))
+    }
+
+    func testTilesClickOpensATileInPlace() {
+        prefs.interaction = .click
+        let model = makeModel()
+        model.setView(.tiles)
+        model.width = Double(tilesSize.width)
+        model.height = Double(tilesSize.height)
+        let dec10 = day(2026, 12, 10)
+        let tile = model.tiles(size: tilesSize).first { $0.day == dec10 }!
+        model.hover(at: CGPoint(x: tile.rect.midX, y: tile.rect.midY), size: tilesSize)
+        XCTAssertEqual(model.hoverCardDay, dec10)
+        XCTAssertEqual(model.progress, 0, "Click: nothing moves on hover")
+        XCTAssertEqual(model.click(x: tile.rect.midX, y: tile.rect.midY), .toggledDay(dec10))
+        XCTAssertEqual(model.cardDay, dec10)
+        XCTAssertNil(model.hoverCardDay)
+        let open = model.tiles(size: tilesSize).first { $0.day == dec10 }!
+        XCTAssertGreaterThan(open.rect.width, tile.rect.width * 1.4)
+        XCTAssertEqual(model.click(x: open.rect.midX, y: open.rect.midY), .toggledDay(dec10))
+        XCTAssertNil(model.cardDay)
+
+        _ = model.click(x: tile.rect.midX, y: tile.rect.midY)
+        model.key(.right)
+        XCTAssertNil(model.openDay, "a new month starts closed")
+        XCTAssertEqual(model.progress, 0)
+    }
 }

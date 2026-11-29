@@ -1,6 +1,8 @@
-// Timeline/TimelineModel.swift — the timeline's state and its input rules: the visible span (zoom/pan),
-// the hovered and opened day, and the slide (focus + open progress) driven by a critically damped spring.
-// No drawing here; the canvas reads this and draws, the input layer turns NSEvents into these calls.
+// Timeline/TimelineModel.swift — the state of both views and their input rules: the visible span (zoom/pan),
+// the month Tiles shows, the hovered and opened day, and the slide (focus + open progress) driven by a
+// critically damped spring. No drawing here; the canvases read this and draw, the input layer turns NSEvents
+// into these calls. Timeline slides along one axis (days); Tiles slides along two (the hovered tile's
+// column and row), with the same spring, hover, selection and popover rules.
 import CalSlideCore
 import Foundation
 import Observation
@@ -29,6 +31,43 @@ enum Tuning {
     static let zoomPerPoint = 0.0025
     /// `+` zooms to this share of the span, `−` by its inverse.
     static let keyZoom = 0.8
+    /// Tiles: sideways trackpad travel that turns the month (once per gesture).
+    static let tilesSwipe = 60.0
+}
+
+/// One animated value of the slide: a critically damped approach to `target` (exact step, no overshoot).
+struct SpringValue: Equatable, Sendable {
+    var value: Double
+    var target: Double
+    var velocity = 0.0
+
+    init(_ value: Double) {
+        self.value = value
+        target = value
+    }
+
+    var isMoving: Bool { value != target }
+
+    /// Straight to the target, at rest.
+    mutating func settle() {
+        value = target
+        velocity = 0
+    }
+
+    /// Advances by `dt` with angular frequency `omega`; snaps to the target once within a hair of it.
+    mutating func step(dt: Double, omega: Double, clampedTo bounds: ClosedRange<Double>? = nil) {
+        let e = exp(-omega * dt)
+        let x = value - target
+        let c = velocity + omega * x
+        let nx = (x + c * dt) * e, nv = (velocity - omega * c * dt) * e
+        if abs(nx) < 0.001 && abs(nv) < 0.05 {
+            settle()
+            return
+        }
+        value = target + nx
+        if let bounds { value = min(max(value, bounds.lowerBound), bounds.upperBound) }
+        velocity = nv
+    }
 }
 
 @MainActor
@@ -41,7 +80,8 @@ final class TimelineModel {
     @ObservationIgnored var reduceMotion: Bool
     @ObservationIgnored let clock: () -> Date
 
-    /// The visible window. Changing it asks the store for the days around it and the overview's year.
+    /// The Timeline's visible window. Tiles shows the month containing its middle day (and moving the month
+    /// moves it), so both views share the visible date and the Timeline comes back to its own span.
     var span: TimeSpan {
         didSet { if span != oldValue { spanChanged() } }
     }
@@ -52,22 +92,28 @@ final class TimelineModel {
     private(set) var hoverCardDay: Int?
     /// Click mode: the day opened by a click.
     private(set) var openDay: Int?
-    /// Animated layout inputs for `ColumnLayout`.
-    private(set) var focus: Double?
-    private(set) var progress: Double = 0
 
-    /// Canvas width the last input was measured against.
+    /// Canvas size the last input was measured against.
     @ObservationIgnored var width: Double = 0
+    @ObservationIgnored var height: Double = 0
     /// Event rectangles from the last drawn frame, for clicks.
     @ObservationIgnored var hitRegions: [HitRegion] = []
 
+    /// The slide: focus along x (Timeline: a day's centre, `day + 0.5`; Tiles: a column's, `col + 0.5`),
+    /// along y (Tiles only: `row + 0.5`), and the open progress. Frames come from the view's display link,
+    /// so these aren't observed.
+    @ObservationIgnored private var slideX: SpringValue?
+    @ObservationIgnored private var slideY: SpringValue?
+    @ObservationIgnored private var slideProgress = SpringValue(0)
     /// Slide: the last pointer position reported while the details held the slide still (nil inside = the
     /// pointer left the canvas). Replayed when the details close, whichever way they close.
-    @ObservationIgnored private var heldHover: Double??
-    @ObservationIgnored private var focusTarget: Double?
-    @ObservationIgnored private var progressTarget: Double = 0
-    @ObservationIgnored private var focusVelocity = 0.0
-    @ObservationIgnored private var progressVelocity = 0.0
+    @ObservationIgnored private var heldHover: CGPoint??
+    /// Tiles: sideways travel of the current trackpad gesture, and whether it already turned the month.
+    @ObservationIgnored private var swipeTravel = 0.0
+    @ObservationIgnored private var swipeTurned = false
+    @ObservationIgnored private var gridCache: MonthGrid?
+    /// Tiles: the first day of the month shown last, to close an opened tile when the month changes.
+    @ObservationIgnored private var shownMonth: Int?
 
     init(indexer: DayIndexer, prefs: Prefs, store: CalendarStore,
          reduceMotion: Bool, clock: @escaping () -> Date = { Date() }) {
@@ -84,7 +130,15 @@ final class TimelineModel {
 
     var interaction: Interaction { prefs.interaction }
 
+    var isTiles: Bool { prefs.view == .tiles }
+
     var today: Int { indexer.index(of: clock()) }
+
+    /// Focus along x (see `slideX`), nil while nothing is open.
+    var focus: Double? { slideX?.value }
+    /// Tiles: focus along y, in rows.
+    var focusRow: Double? { slideY?.value }
+    var progress: Double { slideProgress.value }
 
     /// The event whose details popover is open (kept on the store, which drops it when the event goes).
     /// Clearing it releases a slide the details held still, at wherever the pointer went meanwhile (the
@@ -95,7 +149,7 @@ final class TimelineModel {
             calendars.selectedEventID = newValue
             if newValue == nil, let held = heldHover {
                 heldHover = nil
-                hover(x: held, width: width)
+                hover(at: held, size: CGSize(width: width, height: height))
             }
         }
     }
@@ -107,14 +161,17 @@ final class TimelineModel {
         case .click: return openDay
         case .slide:
             guard let focus, progress > 0.5 else { return nil }
-            return Int(focus.rounded(.down))
+            guard isTiles else { return Int(focus.rounded(.down)) }
+            let weeks = monthGrid.weeks
+            guard let focusRow else { return nil }
+            let row = Int(focusRow.rounded(.down)), col = Int(focus.rounded(.down))
+            guard weeks.indices.contains(row), (0..<7).contains(col) else { return nil }
+            return weeks[row][col]
         }
     }
 
     var isAnimating: Bool {
-        if progress != progressTarget { return true }
-        if let focus, let focusTarget, focus != focusTarget { return true }
-        return false
+        slideProgress.isMoving || slideX?.isMoving == true || slideY?.isMoving == true
     }
 
     func columns(width: Double) -> [Column] {
@@ -128,10 +185,45 @@ final class TimelineModel {
         return columns(width: width).last { x >= $0.x }?.day
     }
 
-    /// "December 2026" for spans up to ~4 months, "2026" (or "2026–2027") beyond.
+    /// The span's middle day: the date both views keep.
+    private var middleDay: Int { Int((span.start + span.dayCount / 2).rounded(.down)) }
+
+    /// Tiles: the month containing the span's middle day, as weeks × 7.
+    var monthGrid: MonthGrid {
+        let middle = middleDay
+        if let grid = gridCache, grid.monthDays.contains(middle) { return grid }
+        let grid = MonthGrid.make(containing: middle, indexer: indexer)
+        gridCache = grid
+        return grid
+    }
+
+    /// What the view shows, for the overview band's outline: the span, or in Tiles the whole month.
+    var visibleSpan: TimeSpan {
+        guard isTiles else { return span }
+        let days = monthGrid.monthDays
+        return TimeSpan(start: Double(days.lowerBound), dayCount: Double(days.count))
+    }
+
+    /// Tiles: the grid's tiles as laid out right now in a canvas of `size`, below the weekday header.
+    func tiles(size: CGSize) -> [Tile] {
+        let header = Theme.Tiles.weekdayHeader
+        let rect = CGRect(x: 0, y: header, width: size.width, height: max(size.height - header, 0))
+        var focusPoint: (x: Double, y: Double)?
+        if let x = focus, let y = focusRow { focusPoint = (x, y) }
+        return TileLayout.tiles(grid: monthGrid, in: rect, focus: focusPoint, progress: progress,
+                                openScale: Theme.Tiles.openScale, interaction: interaction)
+    }
+
+    /// Tiles: the tile (as laid out right now) under `point`.
+    func tile(at point: CGPoint) -> Tile? {
+        guard width > 0, height > 0 else { return nil }
+        return tiles(size: CGSize(width: width, height: height)).last { $0.rect.contains(point) }
+    }
+
+    /// Timeline: "December 2026" for spans up to ~4 months, "2026" (or "2026–2027") beyond. Tiles: the month.
     var title: String {
-        let middle = indexer.startOfDay(Int((span.start + span.dayCount / 2).rounded(.down)))
-        if span.dayCount > 120 {
+        let middle = indexer.startOfDay(middleDay)
+        if span.dayCount > 120 && !isTiles {
             let first = indexer.calendar.component(.year, from: indexer.startOfDay(Int(span.start.rounded(.down))))
             let last = indexer.calendar.component(.year, from: indexer.startOfDay(Int((span.end - 0.001).rounded(.down))))
             return first == last ? String(first) : "\(first)–\(last)"
@@ -143,14 +235,15 @@ final class TimelineModel {
 
     /// The year the overview band shows: the year of the span's middle day.
     var overviewYear: Int {
-        indexer.calendar.component(.year, from: indexer.startOfDay(Int((span.start + span.dayCount / 2).rounded(.down))))
+        indexer.calendar.component(.year, from: indexer.startOfDay(middleDay))
     }
 
     // MARK: Input
 
     /// Scroll deltas in "page" convention (positive dx = later, positive dy = scroll down / zoom out), the
     /// way a browser reports them; `TimelineInput` converts AppKit's. `precise` = trackpad pixels, else
-    /// wheel lines. Shift turns a wheel's vertical delta into a pan.
+    /// wheel lines. Shift turns a wheel's vertical delta into a pan. Tiles: sideways turns the month, and
+    /// zoom doesn't apply.
     func scroll(dx rawDX: Double, dy rawDY: Double, at x: Double, width: Double, precise: Bool, shift: Bool = false) {
         guard width > 0 else { return }
         self.width = width
@@ -161,10 +254,16 @@ final class TimelineModel {
             dy = 0
         }
         if abs(dx) > abs(dy) {
-            pan(byPoints: dx, width: width)
+            if isTiles { swipe(dx, precise: precise) } else { pan(byPoints: dx, width: width) }
         } else if dy != 0 {
             zoom(by: exp(dy * Tuning.zoomPerPoint), at: x, width: width)
         }
+    }
+
+    /// A trackpad scroll gesture began: Tiles may turn the month once more.
+    func beginScrollGesture() {
+        swipeTravel = 0
+        swipeTurned = false
     }
 
     /// Pans by a horizontal pixel delta (positive = later days come in from the right).
@@ -181,8 +280,9 @@ final class TimelineModel {
 
     /// Zooms at `x`. While a day is slid open the layout is warped, so `x / width` is not the date under
     /// the pointer: anchor on the open day's date instead, which keeps it (and the pointer on it) in place.
+    /// Zoom belongs to the Timeline: Tiles ignores it.
     func zoom(by factor: Double, at x: Double, width: Double) {
-        guard width > 0 else { return }
+        guard width > 0, !isTiles else { return }
         self.width = width
         span = span.zoomed(by: factor, anchor: zoomAnchor(default: x / width))
         closeCards()
@@ -195,11 +295,11 @@ final class TimelineModel {
 
     func key(_ k: TimelineKey) {
         switch k {
-        case .left: span = span.paged(-1); closeCards()
-        case .right: span = span.paged(1); closeCards()
+        case .left: if isTiles { turnMonth(-1) } else { span = span.paged(-1); closeCards() }
+        case .right: if isTiles { turnMonth(1) } else { span = span.paged(1); closeCards() }
         case .today: goToToday()
-        case .zoomIn: span = span.zoomed(by: Tuning.keyZoom, anchor: zoomAnchor(default: 0.5)); closeCards()
-        case .zoomOut: span = span.zoomed(by: 1 / Tuning.keyZoom, anchor: zoomAnchor(default: 0.5)); closeCards()
+        case .zoomIn: zoomByKey(Tuning.keyZoom)
+        case .zoomOut: zoomByKey(1 / Tuning.keyZoom)
         case .escape:
             if selectedEventID != nil {
                 selectedEventID = nil
@@ -211,36 +311,71 @@ final class TimelineModel {
         }
     }
 
-    /// Today a third of the way in, like the prototype: some past for context, mostly what's coming.
+    private func zoomByKey(_ factor: Double) {
+        guard !isTiles else { return }
+        span = span.zoomed(by: factor, anchor: zoomAnchor(default: 0.5))
+        closeCards()
+    }
+
+    /// Timeline: today a third of the way in, like the prototype (some past for context, mostly what's
+    /// coming). Tiles: today's month.
     func goToToday() {
+        if isTiles {
+            showMonth(containing: today)
+            return
+        }
         span = TimeSpan(start: Double(today) - (span.dayCount / 3).rounded(.down), dayCount: span.dayCount)
         closeCards()
     }
 
-    /// Pointer moved to `x` (nil = left the canvas). In Slide, the slide holds still while an event's
-    /// details are open, so the popover stays attached to its event as the pointer heads for it.
+    /// Timeline only: the pointer moved to `x` (nil = left the canvas).
     func hover(x: Double?, width: Double) {
-        self.width = width
+        hover(at: x.map { CGPoint(x: $0, y: 0) }, size: CGSize(width: width, height: height))
+    }
+
+    /// Pointer moved to `point` (nil = left the canvas). In Slide, the slide holds still while an event's
+    /// details are open, so the popover stays attached to its event as the pointer heads for it.
+    func hover(at point: CGPoint?, size: CGSize) {
+        width = Double(size.width)
+        height = Double(size.height)
         if interaction == .slide && selectedEventID != nil {
-            heldHover = .some(x)
+            heldHover = .some(point)
             return
         }
-        guard let x, let day = day(at: x, width: width) else {
+        var target: (day: Int, x: Double, y: Double?)?
+        if let point {
+            if isTiles {
+                target = tile(at: point).map { ($0.day, Double($0.col) + 0.5, Double($0.row) + 0.5) }
+            } else {
+                target = day(at: Double(point.x), width: width).map { ($0, Double($0) + 0.5, nil) }
+            }
+        }
+        guard let target else {
             hoverDay = nil
             hoverCardDay = nil
             if interaction == .slide { setProgressTarget(0) }
             return
         }
-        let centre = Double(day) + 0.5
+        let centre = Double(target.day) + 0.5
         if hoverDay != centre { hoverDay = centre }
         switch interaction {
         case .slide:
-            if focus == nil || progress == 0 { focus = centre; focusVelocity = 0 }
-            focusTarget = centre
+            if slideX == nil || progress == 0 {
+                slideX = SpringValue(target.x)
+                slideY = target.y.map { SpringValue($0) }
+            }
+            slideX?.target = target.x
+            if let y = target.y {
+                if slideY == nil { slideY = SpringValue(y) }
+                slideY?.target = y
+            }
             setProgressTarget(1)
-            if reduceMotion { focus = centre }
+            if reduceMotion {
+                slideX?.settle()
+                slideY?.settle()
+            }
         case .click:
-            let card = (day == openDay || selectedEventID != nil) ? nil : day
+            let card = (target.day == openDay || selectedEventID != nil) ? nil : target.day
             if hoverCardDay != card { hoverCardDay = card }
         }
     }
@@ -256,13 +391,16 @@ final class TimelineModel {
             selectedEventID = nil
             return .none
         }
-        guard interaction == .click, let day = day(at: x, width: width) else { return .none }
+        guard interaction == .click else { return .none }
+        let hitDay = isTiles ? tile(at: CGPoint(x: x, y: y))?.day : day(at: x, width: width)
+        guard let day = hitDay else { return .none }
         setOpenDay(openDay == day ? nil : day)
         hoverCardDay = nil
         return .toggledDay(day)
     }
 
     /// Click or drag on the year band: centre the span on that point of `year` (0 = Jan 1, 1 = Dec 31).
+    /// Tiles shows the month there.
     func overviewSelect(fraction: Double, year: Int) {
         let cal = indexer.calendar
         guard let jan1 = cal.date(from: DateComponents(year: year, month: 1, day: 1)),
@@ -276,31 +414,66 @@ final class TimelineModel {
 
     func setInteraction(_ interaction: Interaction) {
         prefs.interaction = interaction
-        heldHover = nil
-        openDay = nil
-        hoverCardDay = nil
-        focus = nil
-        focusTarget = nil
-        progress = 0
-        progressTarget = 0
-        focusVelocity = 0
-        progressVelocity = 0
+        resetSlide()
     }
 
-    /// Sets the slide directly, without the spring (snapshots and the bench).
-    func pose(focus: Double?, progress: Double) {
-        self.focus = focus
-        focusTarget = focus
-        self.progress = progress
-        progressTarget = progress
-        focusVelocity = 0
-        progressVelocity = 0
+    /// Timeline ⇄ Tiles. Both keep the visible month: Tiles shows the month of the span's middle day, and
+    /// the Timeline comes back to its own span (moved along if Tiles turned the month).
+    func setView(_ view: ViewMode) {
+        guard prefs.view != view else { return }
+        closeCards()
+        prefs.view = view
+        resetSlide()
+        shownMonth = nil
+        spanChanged()
+    }
+
+    /// Sets the slide directly, without the spring (snapshots and the bench). `row`: Tiles only.
+    func pose(focus: Double?, row: Double? = nil, progress: Double) {
+        slideX = focus.map { SpringValue($0) }
+        slideY = row.map { SpringValue($0) }
+        slideProgress = SpringValue(progress)
     }
 
     /// Closes the details and the hover card (the things anchored to a spot that just moved).
     func closeCards() {
         if selectedEventID != nil { selectedEventID = nil }
         if hoverCardDay != nil { hoverCardDay = nil }
+    }
+
+    // MARK: Tiles months
+
+    private func turnMonth(_ direction: Int) {
+        let days = monthGrid.monthDays
+        showMonth(containing: direction < 0 ? days.lowerBound - 1 : days.upperBound + 1)
+    }
+
+    /// Moves the span by whole months so its middle day lands in the month containing `day` (centred on that
+    /// month when the move overshoots, e.g. from Jan 31 into February).
+    private func showMonth(containing day: Int) {
+        let from = monthGrid.monthDays.lowerBound
+        let to = TimeSpan.month(containing: day, indexer: indexer)
+        var moved = span.panned(byDays: to.start - Double(from))
+        let middle = Int((moved.start + moved.dayCount / 2).rounded(.down))
+        if !(Int(to.start)..<Int(to.end)).contains(middle) {
+            moved = TimeSpan(start: to.start + to.dayCount / 2 - moved.dayCount / 2, dayCount: moved.dayCount)
+        }
+        span = moved
+        closeCards()
+    }
+
+    /// One month per trackpad swipe (its momentum included), one per wheel notch.
+    private func swipe(_ dx: Double, precise: Bool) {
+        guard precise else {
+            turnMonth(dx > 0 ? 1 : -1)
+            return
+        }
+        guard !swipeTurned else { return }
+        swipeTravel += dx
+        if abs(swipeTravel) >= Tuning.tilesSwipe {
+            swipeTurned = true
+            turnMonth(swipeTravel > 0 ? 1 : -1)
+        }
     }
 
     // MARK: Animation
@@ -311,65 +484,72 @@ final class TimelineModel {
         guard isAnimating else { return false }
         let dt = min(max(dt, 0), 0.05)
         let omega = Theme.Motion.settleRatio / Theme.Motion.slideResponse
-        if let target = focusTarget, let current = focus {
-            let (x, v) = Self.spring(current - target, focusVelocity, omega, dt)
-            if abs(x) < 0.001 && abs(v) < 0.05 {
-                focus = target
-                focusVelocity = 0
-            } else {
-                focus = target + x
-                focusVelocity = v
-            }
-        }
-        let (x, v) = Self.spring(progress - progressTarget, progressVelocity, omega, dt)
-        if abs(x) < 0.001 && abs(v) < 0.05 {
-            progress = progressTarget
-            progressVelocity = 0
-        } else {
-            progress = min(max(progressTarget + x, 0), 1)
-            progressVelocity = v
-        }
-        if progress == 0 && progressTarget == 0 && interaction == .slide {
-            focus = nil
-            focusTarget = nil
-            focusVelocity = 0
+        slideX?.step(dt: dt, omega: omega)
+        slideY?.step(dt: dt, omega: omega)
+        slideProgress.step(dt: dt, omega: omega, clampedTo: 0...1)
+        if progress == 0 && slideProgress.target == 0 && interaction == .slide {
+            slideX = nil
+            slideY = nil
         }
         return isAnimating
     }
 
-    /// Exact step of a critically damped spring: offset `x` from the target, velocity `v`.
-    private static func spring(_ x: Double, _ v: Double, _ omega: Double, _ dt: Double) -> (Double, Double) {
-        let e = exp(-omega * dt)
-        let c = v + omega * x
-        return ((x + c * dt) * e, (v - omega * c * dt) * e)
-    }
-
     private func setProgressTarget(_ target: Double) {
-        progressTarget = target
+        slideProgress.target = target
         if reduceMotion {
-            progress = target
-            progressVelocity = 0
-            if let focusTarget { focus = focusTarget }
+            slideProgress.settle()
+            slideX?.settle()
+            slideY?.settle()
             if target == 0 {
-                focus = nil
-                focusTarget = nil
+                slideX = nil
+                slideY = nil
             }
         }
     }
 
     /// Click mode opens and closes at once (the slide is Slide mode's motion).
     private func setOpenDay(_ day: Int?) {
-        openDay = day
-        focus = day.map { Double($0) + 0.5 }
-        focusTarget = focus
-        progress = day == nil ? 0 : 1
-        progressTarget = progress
-        focusVelocity = 0
-        progressVelocity = 0
+        var position: (x: Double, y: Double?)?
+        if let day {
+            if isTiles {
+                let weeks = monthGrid.weeks
+                if let row = weeks.firstIndex(where: { $0.contains(day) }), let col = weeks[row].firstIndex(of: day) {
+                    position = (Double(col) + 0.5, Double(row) + 0.5)
+                }
+            } else {
+                position = (Double(day) + 0.5, nil)
+            }
+        }
+        openDay = position == nil ? nil : day
+        slideX = position.map { SpringValue($0.x) }
+        slideY = position?.y.map { SpringValue($0) }
+        slideProgress = SpringValue(position == nil ? 0 : 1)
+    }
+
+    /// Back to nothing open (switching interaction or view).
+    private func resetSlide() {
+        openDay = nil
+        hoverCardDay = nil
+        heldHover = nil
+        slideX = nil
+        slideY = nil
+        slideProgress = SpringValue(0)
     }
 
     private func spanChanged() {
-        calendars.ensureLoaded(days: span.visibleDays)
+        if isTiles {
+            let grid = monthGrid
+            let first = grid.weeks.first?.first ?? grid.monthDays.lowerBound
+            let last = grid.weeks.last?.last ?? grid.monthDays.upperBound
+            calendars.ensureLoaded(days: first...last)
+            if shownMonth != grid.monthDays.lowerBound {
+                // The grid moved under the opened tile: a new month starts closed.
+                if shownMonth != nil && openDay != nil { setOpenDay(nil) }
+                shownMonth = grid.monthDays.lowerBound
+            }
+        } else {
+            calendars.ensureLoaded(days: span.visibleDays)
+        }
         calendars.ensureYearLoaded(overviewYear)
     }
 }

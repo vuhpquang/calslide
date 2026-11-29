@@ -1,12 +1,13 @@
 // Timeline/TimelineCanvas.swift — the one view that draws the timeline: header, all-day rows and events in
 // a single pass from the model's `[Column]`. Redraws when anything it reads changes (Observation), runs a
-// display link only while the slide is moving, and owns the hover card and the details popover.
+// display link only while the slide is moving, and owns the hover card and the details popover. `TilesCanvas`
+// is this canvas drawing the month grid instead: same input, slide, popovers and caches.
 import AppKit
 import CalSlideCore
 import Observation
 
 @MainActor
-final class TimelineCanvas: NSView {
+class TimelineCanvas: NSView {
     let model: TimelineModel
     let calendars: CalendarStore
     let prefs: Prefs
@@ -87,6 +88,7 @@ final class TimelineCanvas: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         model.width = Double(newSize.width)
+        model.height = Double(newSize.height)
     }
 
     // MARK: Drawing
@@ -163,17 +165,21 @@ final class TimelineCanvas: NSView {
         // Hover card (Click mode), after the hover delay.
         if let day = model.hoverCardDay, model.interaction == .click, window != nil {
             if hoverCard.day != day {
-                let column = model.columns(width: Double(bounds.width)).first { $0.day == day }
-                let y = pointer?.y ?? bounds.midY
-                let rect = CGRect(x: column?.x ?? 0, y: y - Theme.Size.hoverAnchor / 2,
-                                  width: column?.width ?? Theme.Size.gridLine, height: Theme.Size.hoverAnchor)
-                hoverCard.show(day: day, after: Theme.Motion.hoverDelay, relativeTo: rect, of: self) { [weak self] in
+                hoverCard.show(day: day, after: Theme.Motion.hoverDelay, relativeTo: hoverAnchor(day), of: self) { [weak self] in
                     self?.hoverContent(day)
                 }
             }
         } else {
             hoverCard.hide()
         }
+    }
+
+    /// Where the hover card points: a strip of the day's column at the pointer's height.
+    func hoverAnchor(_ day: Int) -> CGRect {
+        let column = model.columns(width: Double(bounds.width)).first { $0.day == day }
+        let y = pointer?.y ?? bounds.midY
+        return CGRect(x: column?.x ?? 0, y: y - Theme.Size.hoverAnchor / 2,
+                      width: column?.width ?? Theme.Size.gridLine, height: Theme.Size.hoverAnchor)
     }
 
     func hoverContent(_ day: Int) -> HoverCardContent {

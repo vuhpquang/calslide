@@ -1,6 +1,7 @@
 // Timeline/TimelineInput.swift — NSEvents → TimelineModel (spec goal 4): vertical scroll (any device) and
 // pinch zoom at the pointer; horizontal scroll or Shift+wheel pans; ←/→ page, T today, +/− zoom, Esc closes
-// the details, then the open day. Hover drives the slide (Slide) or the hover card (Click).
+// the details, then the open day. Hover drives the slide (Slide) or the hover card (Click). The model applies
+// Tiles' rules (←/→ and a sideways swipe turn the month, no zoom), so `TilesCanvas` shares all of this.
 import AppKit
 import CalSlideCore
 
@@ -43,7 +44,7 @@ extension TimelineCanvas {
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         pointer = p
-        model.hover(x: Double(p.x), width: Double(bounds.width))
+        model.hover(at: p, size: bounds.size)
         updateCursor(at: p)
         startAnimatingIfNeeded()
     }
@@ -52,7 +53,7 @@ extension TimelineCanvas {
 
     override func mouseExited(with event: NSEvent) {
         pointer = nil
-        model.hover(x: nil, width: Double(bounds.width))
+        model.hover(at: nil, size: bounds.size)
         NSCursor.arrow.set()
         startAnimatingIfNeeded()
     }
@@ -87,7 +88,7 @@ extension TimelineCanvas {
     /// After a pan, a zoom or closing the details the pointer may sit over a different day, or have left the
     /// canvas: follow it.
     func refreshHover() {
-        model.hover(x: pointer.map { Double($0.x) }, width: Double(bounds.width))
+        model.hover(at: pointer, size: bounds.size)
         startAnimatingIfNeeded()
     }
 
@@ -102,7 +103,10 @@ extension TimelineCanvas {
         if precise {
             // A gesture locks onto its first axis and keeps it through its momentum; the next gesture's
             // `.began` (or `.mayBegin`) starts over.
-            if event.phase.contains(.began) || event.phase.contains(.mayBegin) { scrollAxis = nil }
+            if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+                scrollAxis = nil
+                model.beginScrollGesture()
+            }
             if scrollAxis == nil, dx != 0 || dy != 0 { scrollAxis = abs(dx) > abs(dy) ? .pan : .zoom }
             switch scrollAxis {
             case .pan: dy = 0

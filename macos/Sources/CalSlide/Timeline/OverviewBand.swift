@@ -1,6 +1,6 @@
 // Timeline/OverviewBand.swift — the year overview band (DESIGN.md §5): one bar per day of the year by busy
 // hours, an all-day mark under days with an all-day event, month labels, a now tick and the visible span
-// outlined in the accent. Click or drag centres the span there.
+// outlined in the accent (in Tiles, the month shown). Click or drag centres the span there.
 import AppKit
 import CalSlideCore
 import Observation
@@ -55,7 +55,7 @@ final class OverviewBand: NSView {
         guard !observing else { return }
         observing = true
         withObservationTracking {
-            _ = model.span
+            _ = model.visibleSpan
             _ = calendars.revision
         } onChange: { [weak self] in
             MainActor.assumeIsolated {
@@ -134,8 +134,8 @@ final class OverviewBand: NSView {
                 CTLineDraw(line, ctx)
             }
         }
-        // The visible span.
-        let span = model.span
+        // The visible span (in Tiles, the month).
+        let span = model.visibleSpan
         let spanRect = CGRect(x: inset + CGFloat(span.start - Double(first)) * k, y: barsTop,
                               width: CGFloat(span.dayCount) * k,
                               height: barsBottom - barsTop + Theme.Overview.allDayMarkBottom)

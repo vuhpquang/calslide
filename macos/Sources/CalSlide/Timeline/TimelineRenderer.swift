@@ -317,10 +317,10 @@ final class TimelineRenderer {
             if level == .density {
                 drawDensity(content, column: c, frame, p, ctx, top: contentTop, hourY: hourY)
             } else if frame.timeSlots {
-                drawSlots(content, column: c, level: level, frame, p, ctx, hourY: hourY, hits: &hits)
+                drawSlots(content, column: c, level: level, p, ctx, hourY: hourY, hits: &hits)
             } else {
-                drawStacked(content, column: c, level: level, isCard: c.day == frame.cardDay, frame, p, ctx,
-                            top: contentTop, bottom: bottom - Theme.Size.contentInset, hits: &hits)
+                drawStacked(content, column: c, level: level, isCard: c.day == frame.cardDay,
+                            timeWidth: frame.timeWidth, p, ctx, top: contentTop, bottom: bottom - Theme.Size.contentInset, hits: &hits)
             }
         }
 
@@ -475,9 +475,10 @@ final class TimelineRenderer {
 
     // MARK: Stacked (time slots off)
 
-    private func drawStacked(_ content: DayContent, column c: Column, level: DetailLevel, isCard: Bool,
-                             _ frame: TimelineFrame, _ p: TimelinePalette, _ ctx: CGContext,
-                             top: CGFloat, bottom: CGFloat, hits: inout [HitRegion]) {
+    /// A day's events stacked as rows in `column` between `top` and `bottom` (Timeline columns and Tiles).
+    func drawStacked(_ content: DayContent, column c: Column, level: DetailLevel, isCard: Bool,
+                     timeWidth: CGFloat, _ p: TimelinePalette, _ ctx: CGContext,
+                     top: CGFloat, bottom: CGFloat, hits: inout [HitRegion]) {
         typealias R = Theme.Row
         let rowH: CGFloat
         switch level {
@@ -489,11 +490,14 @@ final class TimelineRenderer {
         let w = max(c.width - 2 * R.columnInset, Theme.Size.gridLine)
         let textX = x + Theme.Size.eventStripe + R.textInset
         var y = top
+        // "+N more" needs its own line: a row that isn't the last keeps room for it below.
+        let moreHeight = c.width >= R.textMinWidth ? Theme.Size.stackedRowTitle : 0
         for (i, e) in content.timed.enumerated() {
-            if y + rowH > bottom {
-                if c.width >= R.textMinWidth {
+            let isLast = i == content.timed.count - 1
+            if y + rowH + (isLast ? 0 : moreHeight) > bottom {
+                if moreHeight > 0 && y + moreHeight <= bottom {
                     let more = String(localized: "+\(content.timed.count - i) more")
-                    let slot = CGRect(x: x, y: y, width: w, height: Theme.Size.stackedRowTitle)
+                    let slot = CGRect(x: x, y: y, width: w, height: moreHeight)
                     put(more, .caption, x: textX, baseline: centredBaseline(slot, .caption),
                         maxWidth: w - (textX - x) - R.endInset, p.secondary, ctx)
                 }
@@ -510,17 +514,17 @@ final class TimelineRenderer {
             let hasDot = content.overlaps.contains(e.id) && w >= R.dotMinWidth
             let textRight = x + w - (hasDot ? R.dotReserve : R.endInset)
             if level == .full {
-                let titleX = textX + frame.timeWidth + R.timeGap
+                let titleX = textX + timeWidth + R.timeGap
                 if isCard, let location = e.location {
                     let title = TextStyle.eventTitle.font
                     let line1 = rect.minY + R.agendaTop + title.ascender
                     let line2 = line1 - title.descender + TextStyle.caption.font.ascender
-                    put(e.time, .time, x: textX, baseline: line1, maxWidth: frame.timeWidth + Theme.Size.gridLine, p.secondary, ctx)
+                    put(e.time, .time, x: textX, baseline: line1, maxWidth: timeWidth + Theme.Size.gridLine, p.secondary, ctx)
                     put(e.title, .eventTitle, x: titleX, baseline: line1, maxWidth: textRight - titleX, p.label, ctx)
                     put(location, .caption, x: titleX, baseline: line2, maxWidth: textRight - titleX, p.secondary, ctx)
                 } else {
                     let baseline = centredBaseline(rect, .eventTitle)
-                    put(e.time, .time, x: textX, baseline: baseline, maxWidth: frame.timeWidth + Theme.Size.gridLine, p.secondary, ctx)
+                    put(e.time, .time, x: textX, baseline: baseline, maxWidth: timeWidth + Theme.Size.gridLine, p.secondary, ctx)
                     put(e.title, .eventTitle, x: titleX, baseline: baseline, maxWidth: textRight - titleX, p.label, ctx)
                 }
             } else {
@@ -535,9 +539,10 @@ final class TimelineRenderer {
 
     // MARK: Time slots
 
-    private func drawSlots(_ content: DayContent, column c: Column, level: DetailLevel, _ frame: TimelineFrame,
-                           _ p: TimelinePalette, _ ctx: CGContext, hourY: (Double) -> CGFloat,
-                           hits: inout [HitRegion]) {
+    /// A day's events placed by hour in `column`; `hourY` maps a fraction of the hour range to y.
+    func drawSlots(_ content: DayContent, column c: Column, level: DetailLevel,
+                   _ p: TimelinePalette, _ ctx: CGContext, hourY: (Double) -> CGFloat,
+                   hits: inout [HitRegion]) {
         typealias S = Theme.Slots
         typealias R = Theme.Row
         let pad: CGFloat = level == .tick ? S.tickInset : R.columnInset
@@ -575,7 +580,7 @@ final class TimelineRenderer {
                     put(detail, .caption, x: textX, baseline: line2, maxWidth: maxW, p.secondary, ctx)
                 }
             }
-            if hasDot { overlapDot(CGPoint(x: x + w - R.dotInset, y: y1 + R.dotInset), p, ctx) }
+            if hasDot && h >= 2 * R.dotInset { overlapDot(CGPoint(x: x + w - R.dotInset, y: y1 + R.dotInset), p, ctx) }
             hits.append(HitRegion(rect: rect, eventID: e.id))
         }
     }
@@ -624,7 +629,7 @@ final class TimelineRenderer {
 
     // MARK: Pieces
 
-    private func fillEvent(_ rect: CGRect, paint: EventPaint, dark: Bool, _ ctx: CGContext) {
+    func fillEvent(_ rect: CGRect, paint: EventPaint, dark: Bool, _ ctx: CGContext) {
         let r = min(Theme.Radius.event, rect.width / 2, rect.height / 2)
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
         ctx.setFillColor(paint.fill(dark: dark))
@@ -636,24 +641,24 @@ final class TimelineRenderer {
         ctx.fillPath()
     }
 
-    private func overlapDot(_ centre: CGPoint, _ p: TimelinePalette, _ ctx: CGContext) {
+    func overlapDot(_ centre: CGPoint, _ p: TimelinePalette, _ ctx: CGContext) {
         let r = Theme.Size.overlapDot
         ctx.setFillColor(p.now)
         ctx.fillEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
     }
 
     /// A 1 pt line's centre on the pixel grid.
-    private func pixelLine(_ v: CGFloat) -> CGFloat { v.rounded() + Theme.Size.gridLine / 2 }
+    func pixelLine(_ v: CGFloat) -> CGFloat { v.rounded() + Theme.Size.gridLine / 2 }
 
     /// Baseline that centres one line of `style` vertically in `rect`.
-    private func centredBaseline(_ rect: CGRect, _ style: TextStyle) -> CGFloat {
+    func centredBaseline(_ rect: CGRect, _ style: TextStyle) -> CGFloat {
         let f = style.font
         return (rect.midY + (f.ascender + f.descender) / 2).rounded()
     }
 
     /// Draws `string` at a baseline, truncated to `maxWidth`. Returns the drawn width.
     @discardableResult
-    private func put(_ string: String, _ style: TextStyle, x: CGFloat, baseline: CGFloat, maxWidth: CGFloat,
+    func put(_ string: String, _ style: TextStyle, x: CGFloat, baseline: CGFloat, maxWidth: CGFloat,
                      _ color: CGColor, _ ctx: CGContext) -> CGFloat {
         guard let (line, width) = text.line(string, style, maxWidth: maxWidth) else { return 0 }
         ctx.setFillColor(color)

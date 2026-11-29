@@ -40,4 +40,26 @@ final class TileLayoutTests: XCTestCase {
             XCTAssertEqual(u.width, 700, accuracy: 1e-6); XCTAssertEqual(u.height, 500, accuracy: 1e-6)
         }
     }
+
+    /// The slide's focus glides between tiles: a focus on the line between two tiles opens both equally, and
+    /// the grid fills the rect it is given.
+    func testTileFocusBetweenTilesInARect() {
+        let weeks = (0..<5).map { r in (0..<7).map { r * 7 + $0 } }
+        let g = MonthGrid(month: DateComponents(year: 2026, month: 12), weeks: weeks, monthDays: 0...34)
+        let rect = CGRect(x: 0, y: 24, width: 700, height: 500)
+        let t = TileLayout.tiles(grid: g, in: rect, focus: (x: 3.0, y: 2.5), progress: 1, openScale: 2,
+                                 interaction: .slide)
+        let a = t.first { $0.row == 2 && $0.col == 2 }!, b = t.first { $0.row == 2 && $0.col == 3 }!
+        XCTAssertEqual(a.rect.width, b.rect.width, accuracy: 1e-9)
+        XCTAssertGreaterThan(a.rect.width, 100)
+        let u = t.map(\.rect).reduce(CGRect.null) { $0.union($1) }
+        XCTAssertEqual(u.minY, 24, accuracy: 1e-9)
+        XCTAssertEqual(u.maxY, 524, accuracy: 1e-9)
+        XCTAssertEqual(u.width, 700, accuracy: 1e-9)
+        let same = TileLayout.tiles(grid: g, size: CGSize(width: 700, height: 500), focus: (row: 2, col: 3),
+                                    progress: 1, openScale: 2, interaction: .click)
+        let moved = TileLayout.tiles(grid: g, in: CGRect(origin: .zero, size: CGSize(width: 700, height: 500)),
+                                     focus: (x: 3.5, y: 2.5), progress: 1, openScale: 2, interaction: .click)
+        XCTAssertEqual(same, moved)
+    }
 }

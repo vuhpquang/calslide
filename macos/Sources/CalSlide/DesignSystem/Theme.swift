@@ -202,6 +202,28 @@ enum Theme {
         static let nowTick: CGFloat = 1.5
     }
 
+    /// Tiles: one month as weeks × 7 under a strip of weekday names.
+    enum Tiles {
+        /// The weekday names above the grid.
+        static let weekdayHeader: CGFloat = 24
+        static let weekdayBaseline: CGFloat = 16
+        /// The open (hovered or clicked) tile's row and column target this many times their even size.
+        static let openScale: Double = 1.7
+        /// The date line at the top of a tile: its height, the date's baseline and inset, today's badge.
+        static let dateLine: CGFloat = 26
+        static let dateBaseline: CGFloat = 18
+        static let dateInset: CGFloat = 6
+        static let badgeTop: CGFloat = 3
+        static let badge = CGSize(width: 22, height: 21)
+        /// All-day rows a tile keeps room for (the open tile shows all of `Size.allDayMaxRows`).
+        static let allDayMaxRows = 2
+        /// Days outside the month: their content at this opacity (the date is tertiary).
+        static let outsideAlpha: CGFloat = 0.45
+        /// Time slots in the open tile: the hour rail's width and the gap before the labels beside it.
+        static let slotRail: CGFloat = 6
+        static let slotLabelGap: CGFloat = 6
+    }
+
     enum Motion {
         /// Time for the slide (focus + open progress) to settle.
         static let slideResponse: Double = 0.2

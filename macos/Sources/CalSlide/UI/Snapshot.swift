@@ -36,6 +36,11 @@ enum Snapshot {
         case clickCard = "timeline-click-card"
         case week = "timeline-week"
         case year = "timeline-year"
+        case tiles = "tiles"
+        case tilesSlide = "tiles-slide"
+        case tilesSlots = "tiles-slots"
+
+        var isTiles: Bool { self == .tiles || self == .tilesSlide || self == .tilesSlots }
     }
 
     static func run() async {
@@ -80,6 +85,7 @@ enum Snapshot {
     private static func prepare(_ state: TimelineState, _ env: AppEnvironment) {
         let model = env.timeline
         let today = model.today
+        model.setView(state.isTiles ? .tiles : .timeline)
         model.setInteraction(.slide)
         env.prefs.timeSlots = false
         model.span = TimeSpan.month(containing: today, indexer: env.indexer)
@@ -108,16 +114,26 @@ enum Snapshot {
             let first = env.indexer.index(of: jan1)
             let next = env.indexer.calendar.date(from: DateComponents(year: year + 1, month: 1, day: 1)) ?? Date()
             model.span = TimeSpan(start: Double(first), dayCount: Double(env.indexer.index(of: next) - first))
+        case .tiles:
+            break
+        case .tilesSlide, .tilesSlots:
+            env.prefs.timeSlots = state == .tilesSlots
+            let weeks = model.monthGrid.weeks
+            if let row = weeks.firstIndex(where: { $0.contains(today) }), let col = weeks[row].firstIndex(of: today) {
+                model.pose(focus: Double(col) + 0.5, row: Double(row) + 0.5, progress: 1)
+            }
         }
     }
 
-    /// The overview band over the canvas, like the window's content.
+    /// The overview band over the canvas (timeline or tiles, by the view pref), like the window's content.
     private static func renderTimeline(_ env: AppEnvironment, appearance: NSAppearance.Name, to url: URL) {
         let size = contentSize
         let container = FlippedView(frame: CGRect(origin: .zero, size: size))
         let band = OverviewBand(model: env.timeline, store: env.store)
         band.frame = CGRect(x: 0, y: 0, width: size.width, height: Theme.Size.overview)
-        let canvas = TimelineCanvas(model: env.timeline, store: env.store, prefs: env.prefs)
+        let canvas = env.prefs.view == .tiles
+            ? TilesCanvas(model: env.timeline, store: env.store, prefs: env.prefs)
+            : TimelineCanvas(model: env.timeline, store: env.store, prefs: env.prefs)
         canvas.frame = CGRect(x: 0, y: Theme.Size.overview, width: size.width, height: size.height - Theme.Size.overview)
         container.addSubview(band)
         container.addSubview(canvas)
