@@ -59,6 +59,7 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Accent (today, span outline, hour handles, selection) | `Theme.accent` (teal default) | `#0F7C74` | `#3CC4B4` |
 | Text on accent | `Theme.onAccent` | `#FFFFFF` | `#06201D` |
 | Accent wash | `Theme.accentSoft` | `#DCEFEC` | `#173A36` |
+| Accent as small text (hour-handle labels, today's date without its badge) | `Theme.accentText`: the accent moved in lightness to ≥ 4.5:1 on the canvas (teal and the presets: unchanged) | | |
 | Today's background | accent at `Theme.todayWashAlpha` over the canvas (pre-composited, opaque) | 7 % | 14 % |
 | Now line, overlap dot | `Theme.now` | `#E5484D` | `#FF6B6F` |
 | Weekend column tint | `Theme.weekend` | black 2.5 % | white 3 % |
@@ -68,8 +69,9 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Lines | `NSColor.separatorColor` | system | system |
 | Open-day card | `NSColor.controlBackgroundColor` + separator stroke | system | system |
 
-The accent tokens resolve the current `AccentChoice` (`DesignSystem/AccentChoice.swift`, stored as
-`calslide.accent`). Presets, light / dark (text on accent is white in light, a near-black of the hue in dark):
+The accent tokens resolve the current `AccentChoice`. The presets, the custom-colour rules and the
+contrast maths live in `macos/Sources/CalSlide/DesignSystem/AccentChoice.swift` (stored as `calslide.accent`);
+`Theme.swift` only exposes the resolved tokens. Presets, light / dark (text on accent is white in light, a near-black of the hue in dark):
 
 | Preset | Light | Dark |
 |---|---|---|
@@ -132,7 +134,7 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   - weekday, plus the month when wide
   - date number
   - today = the number on an accent badge (with the badge off: the number in the accent, `.title3` semibold;
-    the compact tier's caption date likewise)
+    the compact tier's caption date likewise; both in `accentText`, ≥ 4.5:1)
 - **Today's highlight** (Settings → Appearance → Today, each part on by default and combinable):
   - **Border:** a `todayBorder` 1.5 pt accent stroke on the card's outline of today's column (inset
     `cardInset`, radius `card`) — in Tiles, of today's tile. Above the weekend wash, below events; when today
@@ -155,11 +157,12 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
 - **Hour handles (time slots on):** two accent capsules (`hourHandle` 28 × 6, fully rounded) at the first
   and last hour of the range, `Space.xs` in from the leading edge of the hour gutter (the canvas's first
   `hourGutter` 44 pt; in Tiles the open tile's), each with its hour beside it on the hour-label backdrop
-  (`.caption2` semibold in the accent). Shown only while the pointer is in the gutter or a handle is being
+  (`.caption2` semibold in `accentText`). Shown only while the pointer is in the gutter or a handle is being
   dragged — no fade. Over a handle the cursor is `resizeUpDown` and the tooltip says "Drag to change the
   first hour" / "…last hour". Dragging moves that end in whole hours (0…24, at least 4 h; y maps through
   the range the drag started with) and redraws live; double-click resets to 0–24. The same values as
-  Settings → General → Time slots; the keyboard way is View → Hour Range.
+  Settings → General → Time slots (whose From/To options also keep 4 h; a stored shorter range grows to 4 h
+  on load); the keyboard way is View → Hour Range.
 - **Overlap dot:** 3 pt radius `Theme.now` at the top-right of an event that overlaps another.
 - **Open-day agenda card:** the open column is drawn as a card (control background, separator stroke,
   radius `card`). Its stacked rows grow to `agendaRow` and show the location on a second line.
@@ -189,7 +192,8 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   denied), a `.title3` semibold line, a secondary explanation and one prominent button.
 - **View menu:** Timeline ⌘1, Tiles ⌘2 (checkmarked), Switch to Click/Slide ⌘⇧I, Time Slots ⌘⇧T
   (checkmarked), Hour Range ▸ (Earlier Start ⌥↑, Later Start ⌥↓, Earlier End ⌥⇧↑, Later End ⌥⇧↓, Reset to
-  Whole Day; each disabled at its limit), Zoom In ⌘+ (⌘= works too, without a second item: a key monitor
+  Whole Day; each disabled at its limit and while time slots are off; a move that lengthens the range is
+  always allowed), Zoom In ⌘+ (⌘= works too, without a second item: a key monitor
   on the main window), Zoom Out ⌘−, Today ⌘T, Calendar Sidebar ⌘⌥S (checkmarked; a fixed title,
   because macOS 26 keeps a hidden ⌥⌘S "Toggle Sidebar" and a renamed SwiftUI item loses the shortcut).
 - **app-shell:** About window, Settings shell (General, Appearance, Calendars, Updates, About), updater,
@@ -198,9 +202,9 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   First day of week (System (…) / Monday / Sunday / Saturday — feeds the Tiles grid, week starts and week
   numbers), Time format (System / 12-hour / 24-hour — every time label: events, hour guides, handles,
   popovers, the From/To pickers), Show week numbers; then Time slots From / To.
-- **Settings → Appearance:** Accent colour — a row of round preset swatches (18 pt, separator ring, the
+- **Settings → Appearance:** Accent color — a row of round preset swatches (18 pt, separator ring, the
   chosen one carries a 6 pt dot in the text-on-accent colour; plain buttons with the name as tooltip and
-  accessibility label), a divider, the System accent swatch; then a stock `ColorPicker` "Custom colour"
+  accessibility label), a divider, the System accent swatch; then a stock `ColorPicker` "Custom color"
   (no opacity). Today: Border, Background, Date badge toggles. Then Shade weekends and Show year overview.
   Stock grouped form, nothing restyled.
 
@@ -303,5 +307,7 @@ for the terminal; they render as inactive windows (greyed toolbar, untinted cont
   following System Settings can only be tried in the running app (preview install).
 - The System accent swatch shows the system accent's current colour, so with the default blue it looks
   like the Blue preset; the divider before it and its tooltip tell them apart.
-- Settings → General's From/To pickers still allow a range down to 1 h (as before); the handles and the
-  Hour Range menu keep at least 4 h and grow a shorter range to 4 h when they move it.
+- In Slide mode the Timeline's hour gutter lies over the first visible column: moving to the handles opens
+  that day, and the open card sits under the handles and their labels while they show. Harmless (the drag
+  holds the slide), but the handles never get a column of their own.
+- UI copy uses US spelling ("Accent color", "Custom color"), as macOS does; DESIGN.md prose keeps British.

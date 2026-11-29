@@ -47,6 +47,16 @@ final class AccentChoiceTests: XCTestCase {
         }
     }
 
+    func testAccentAsSmallTextReachesFourAndAHalf() {
+        for choice in AccentChoice.presets + [.system, .custom(0xFFF2A0), .custom(0x0A1F44), .custom(0x1E90FF)] {
+            let t = choice.textColors()
+            XCTAssertGreaterThanOrEqual(AccentChoice.contrast(t.light, AccentChoice.lightBackground), 4.5, "\(choice) light")
+            XCTAssertGreaterThanOrEqual(AccentChoice.contrast(t.dark, AccentChoice.darkBackground), 4.5, "\(choice) dark")
+        }
+        // Teal already reads as text: unchanged.
+        XCTAssertEqual(AccentChoice.hex(AccentChoice.teal.textColors().light), 0x0F7C74)
+    }
+
     func testCustomDarkIsRaisedToContrastOnTheDarkWindow() {
         let navy: UInt32 = 0x0A1F44
         let c = AccentChoice.custom(navy).colors()

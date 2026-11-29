@@ -20,6 +20,8 @@ enum AccentChoice: Equatable, Hashable, Sendable {
     static let darkBackground = rgb(0x1E1E1E)
     /// Icons and large text against their background (`.claude/rules/design.md`).
     static let minimumContrast: CGFloat = 3
+    /// Small text against its background.
+    static let textContrast: CGFloat = 4.5
 
     static func parse(_ raw: String) -> AccentChoice {
         if let preset = presets.first(where: { $0.rawValue == raw }) { return preset }
@@ -52,7 +54,7 @@ enum AccentChoice: Equatable, Hashable, Sendable {
         case .orange: String(localized: "Orange")
         case .pink: String(localized: "Pink")
         case .graphite: String(localized: "Graphite")
-        case .system: String(localized: "System accent")
+        case .system: String(localized: "System accent color")
         case .custom: String(localized: "Custom")
         }
     }
@@ -81,6 +83,14 @@ enum AccentChoice: Equatable, Hashable, Sendable {
         default:
             return (Self.resolve(.controlAccentColor, dark: false), Self.resolve(.controlAccentColor, dark: true))
         }
+    }
+
+    /// The accent as small text on the canvas (hour-handle labels, today's date without its badge): the accent,
+    /// moved in lightness until it reaches `textContrast` (unchanged when it already does).
+    func textColors() -> (light: NSColor, dark: NSColor) {
+        let c = colors()
+        return (Self.adjusted(c.light, against: Self.lightBackground, lighter: false, target: Self.textContrast),
+                Self.adjusted(c.dark, against: Self.darkBackground, lighter: true, target: Self.textContrast))
     }
 
     /// Text and glyphs drawn on the accent (today's date on its badge).
@@ -138,10 +148,11 @@ enum AccentChoice: Equatable, Hashable, Sendable {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
-    /// `color` moved in lightness (same hue and saturation) until it reaches `minimumContrast` on
-    /// `background`; unchanged when it already does.
-    static func adjusted(_ color: NSColor, against background: NSColor, lighter: Bool) -> NSColor {
-        guard contrast(color, background) < minimumContrast else { return color }
+    /// `color` moved in lightness (same hue and saturation) until it reaches `target` on `background`;
+    /// unchanged when it already does.
+    static func adjusted(_ color: NSColor, against background: NSColor, lighter: Bool,
+                         target: CGFloat = minimumContrast) -> NSColor {
+        guard contrast(color, background) < target else { return color }
         let c = color.usingColorSpace(.sRGB) ?? color
         var h: CGFloat = 0, s: CGFloat = 0, l: CGFloat = 0
         hsl(c, &h, &s, &l)
@@ -149,7 +160,7 @@ enum AccentChoice: Equatable, Hashable, Sendable {
         for _ in 0..<100 {
             l = lighter ? min(l + 0.01, 1) : max(l - 0.01, 0)
             candidate = fromHSL(h, s, l)
-            if contrast(candidate, background) >= minimumContrast || l == 0 || l == 1 { break }
+            if contrast(candidate, background) >= target || l == 0 || l == 1 { break }
         }
         return candidate
     }

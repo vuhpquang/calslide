@@ -68,7 +68,7 @@ final class WindowChromeTests: XCTestCase {
     }
 
     func testHourRangeItemsStopAtTheirLimits() {
-        var state = menu()
+        var state = menu(timeSlots: true)
         state.hours = .all
         XCTAssertFalse(state.canNudge(.start, by: -1))
         XCTAssertTrue(state.canNudge(.start, by: 1))
@@ -81,6 +81,30 @@ final class WindowChromeTests: XCTestCase {
         state.canvasShown = false
         XCTAssertFalse(state.canNudge(.start, by: -1))
         XCTAssertFalse(state.canResetHours)
+    }
+
+    func testHourRangeItemsNeedTimeSlots() {
+        var state = menu(timeSlots: false)
+        state.hours = HourRange(start: 8, end: 20)
+        XCTAssertFalse(state.canNudge(.start, by: -1))
+        XCTAssertFalse(state.canNudge(.end, by: 1))
+        XCTAssertFalse(state.canResetHours)
+        state.timeSlots = true
+        XCTAssertTrue(state.canNudge(.start, by: -1))
+        XCTAssertTrue(state.canResetHours)
+    }
+
+    func testMondayWeeksAreISOWeeks() {
+        var us = Calendar(identifier: .gregorian)
+        us.timeZone = TimeZone(identifier: "UTC")!
+        us.firstWeekday = 1
+        us.minimumDaysInFirstWeek = 1
+        let jan1 = us.date(from: DateComponents(year: 2027, month: 1, day: 1))!  // a Friday
+        let monday = TimelineData.weekCalendar(base: us, firstWeekday: 2)
+        XCTAssertEqual(monday.minimumDaysInFirstWeek, 4)
+        XCTAssertEqual(monday.component(.weekOfYear, from: jan1), 53, "ISO 8601: 1 Jan 2027 is in week 53 of 2026")
+        let sunday = TimelineData.weekCalendar(base: us, firstWeekday: 1)
+        XCTAssertEqual(sunday.minimumDaysInFirstWeek, 1, "other first days keep the calendar's rule")
     }
 
     func testCalendarsPaneSaysWhereToTurnAccessOn() {
@@ -180,15 +204,26 @@ final class WindowChromeTests: XCTestCase {
     func testPrefsHourRangeKeepsStartBeforeEnd() {
         prefs.hourRange = prefs.hourRange.withStart(9)
         prefs.hourRange = prefs.hourRange.withEnd(9)
-        XCTAssertEqual(prefs.hourStart, 8)
+        XCTAssertEqual(prefs.hourStart, 5, "4 h at least")
         XCTAssertEqual(prefs.hourEnd, 9)
+        prefs.hourRange = HourRange(start: 10, end: 12)
+        XCTAssertEqual(prefs.hourRange, HourRange(start: 10, end: 14), "no setter makes a range under 4 h")
     }
 
     func testPrefsRepairAStoredRangeThatIsBackwards() {
         defaults.set(20, forKey: Prefs.Key.hourStart)
         defaults.set(5, forKey: Prefs.Key.hourEnd)
         let loaded = Prefs(defaults: defaults, reduceMotion: false)
-        XCTAssertEqual(loaded.hourRange, HourRange(start: 20, end: 21))
+        XCTAssertEqual(loaded.hourRange, HourRange(start: 20, end: 24))
+    }
+
+    func testPrefsGrowAStoredRangeShorterThanFourHours() {
+        defaults.set(10, forKey: Prefs.Key.hourStart)
+        defaults.set(12, forKey: Prefs.Key.hourEnd)
+        let loaded = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertEqual(loaded.hourRange, HourRange(start: 10, end: 14))
+        XCTAssertTrue(ViewMenuState(view: .timeline, interaction: .slide, timeSlots: true, sidebarVisible: false,
+                                    dayCount: 31, hours: loaded.hourRange).canNudge(.start, by: -1))
     }
 
     // MARK: Span persistence

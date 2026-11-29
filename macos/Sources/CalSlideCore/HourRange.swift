@@ -5,7 +5,9 @@ public enum HourHandle: Sendable, Equatable {
     case start, end
 }
 
-/// The hours time-slot mode shows (Settings → General): `start` < `end`, both inside 0…24.
+/// The hours time-slot mode shows (Settings → General, the handles in the calendar, View → Hour Range):
+/// inside 0…24 and at least `minimumHours` long. `sanitized`, `withStart` / `withEnd` and the options keep it
+/// so; the memberwise init doesn't check (tests and in-progress values).
 public struct HourRange: Equatable, Sendable {
     public let start: Int
     public let end: Int
@@ -17,32 +19,38 @@ public struct HourRange: Equatable, Sendable {
         self.end = end
     }
 
-    /// Any stored pair made valid: each clamped to the day, then the end kept after the start.
-    public static func sanitized(start: Int, end: Int) -> HourRange {
-        let s = min(max(start, 0), 23)
-        let e = min(max(end, 1), 24)
-        return e > s ? HourRange(start: s, end: e) : HourRange(start: s, end: s + 1)
-    }
-
-    /// The "From" choices: every hour before the end.
-    public var startOptions: [Int] { Array(0..<end) }
-    /// The "To" choices: every hour after the start, up to the end of the day.
-    public var endOptions: [Int] { Array((start + 1)...24) }
-
-    /// A new start; the end moves along when it would no longer be after it.
-    public func withStart(_ hour: Int) -> HourRange {
-        let s = min(max(hour, 0), 23)
-        return HourRange(start: s, end: max(end, s + 1))
-    }
-
-    /// A new end; the start moves along when it would no longer be before it.
-    public func withEnd(_ hour: Int) -> HourRange {
-        let e = min(max(hour, 1), 24)
-        return HourRange(start: min(start, e - 1), end: e)
-    }
-
-    /// The shortest range the handles and the Hour Range menu make.
+    /// The shortest range anything makes (spec goal 16).
     public static let minimumHours = 4
+
+    /// Any stored pair made valid: each clamped to the day, a backwards end moved after the start, then a range
+    /// shorter than `minimumHours` grown to it (later end first, earlier start at the end of the day).
+    public static func sanitized(start: Int, end: Int) -> HourRange {
+        var s = min(max(start, 0), 23)
+        var e = min(max(end, 1), 24)
+        if e <= s { e = s + 1 }
+        if e - s < minimumHours {
+            e = min(s + minimumHours, 24)
+            s = e - minimumHours
+        }
+        return HourRange(start: s, end: e)
+    }
+
+    /// The "From" choices: every hour at least `minimumHours` before the end.
+    public var startOptions: [Int] { Array(0...max(end - Self.minimumHours, 0)) }
+    /// The "To" choices: every hour at least `minimumHours` after the start, up to the end of the day.
+    public var endOptions: [Int] { Array(min(start + Self.minimumHours, 24)...24) }
+
+    /// A new start; the end moves along when it would come within `minimumHours`.
+    public func withStart(_ hour: Int) -> HourRange {
+        let s = min(max(hour, 0), 24 - Self.minimumHours)
+        return HourRange(start: s, end: max(end, s + Self.minimumHours))
+    }
+
+    /// A new end; the start moves along when it would come within `minimumHours`.
+    public func withEnd(_ hour: Int) -> HourRange {
+        let e = min(max(hour, Self.minimumHours), 24)
+        return HourRange(start: min(start, e - Self.minimumHours), end: e)
+    }
 
     /// `which` moved to `hour` (rounded to a whole hour), clamped to the day and kept `minimumHours` from the
     /// other end. A range already shorter than that (Settings allows one) grows to it.
@@ -67,17 +75,18 @@ public struct HourRange: Equatable, Sendable {
         nudged(which, by: hours) != self
     }
 
-    /// `which` moved by whole `hours`, stopping at the day's edges and `minimumHours` from the other end.
+    /// `which` moved by whole `hours`, stopping at the day's edges and `minimumHours` from the other end. A move
+    /// that lengthens the range is always allowed inside the day, so a short range is never stuck.
     public func nudged(_ which: HourHandle, by hours: Int) -> HourRange {
         let minimum = Self.minimumHours
         switch which {
         case .start:
             let s = start + hours
-            guard s >= 0, s <= end - minimum else { return self }
+            guard s >= 0, s <= end - minimum || s < start else { return self }
             return HourRange(start: s, end: end)
         case .end:
             let e = end + hours
-            guard e <= 24, e >= start + minimum else { return self }
+            guard e <= 24, e >= start + minimum || e > end else { return self }
             return HourRange(start: start, end: e)
         }
     }

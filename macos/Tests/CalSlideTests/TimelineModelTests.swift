@@ -542,8 +542,9 @@ final class TimelineModelTests: XCTestCase {
         model.dragHourHandle(.end, toY: -1000, height: 480)  // far above the start
         XCTAssertEqual(prefs.hourRange, HourRange(start: 14, end: 18))
         model.endHourDrag()
-        // A range shorter than 4 h (from Settings) grows to 4 h as soon as a handle moves.
+        // Prefs never hold a range under 4 h (it grows when set); a drag keeps it that way.
         prefs.hourRange = HourRange(start: 10, end: 12)
+        XCTAssertEqual(prefs.hourRange, HourRange(start: 10, end: 14))
         model.dragHourHandle(.start, toY: 0, height: 480)
         XCTAssertEqual(prefs.hourRange, HourRange(start: 10, end: 14))
         model.endHourDrag()

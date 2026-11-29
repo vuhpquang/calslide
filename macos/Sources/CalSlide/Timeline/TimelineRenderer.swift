@@ -139,6 +139,8 @@ struct TimelinePalette {
     /// `canvas`, `todayWashWeekend` over `weekend` (opaque too).
     let canvas, card, separator, label, secondary, tertiary, accent, onAccent, now, weekend: CGColor
     let todayWash, todayWashWeekend: CGColor
+    /// The accent for small text (≥ 4.5:1 on the canvas).
+    let accentText: CGColor
 
     /// Resolves the tokens under `appearance` (dynamic colours need the drawing appearance set).
     @MainActor
@@ -156,7 +158,8 @@ struct TimelinePalette {
                 label: NSColor.labelColor.cgColor, secondary: NSColor.secondaryLabelColor.cgColor,
                 tertiary: NSColor.tertiaryLabelColor.cgColor, accent: accent,
                 onAccent: Theme.onAccent.cgColor, now: Theme.now.cgColor,
-                weekend: weekend, todayWash: over(wash, canvas), todayWashWeekend: over(wash, weekend))
+                weekend: weekend, todayWash: over(wash, canvas), todayWashWeekend: over(wash, weekend),
+                accentText: Theme.accentText.cgColor)
         }
         return palette!
     }
@@ -722,7 +725,7 @@ final class TimelineRenderer {
                                cornerHeight: Theme.Radius.hourLabel, transform: nil))
             ctx.fillPath()
             put(label, .smallStrong, x: backdrop.minX + S.labelPadding, baseline: centredBaseline(backdrop, .smallStrong),
-                maxWidth: lw + Theme.Size.gridLine, p.accent, ctx)
+                maxWidth: lw + Theme.Size.gridLine, p.accentText, ctx)
         }
     }
 
@@ -740,10 +743,10 @@ final class TimelineRenderer {
         ctx.strokePath()
     }
 
-    /// Today's date: on-accent over the badge, the accent without it, else `otherwise`.
+    /// Today's date: on-accent over the badge, the accent (as text, ≥ 4.5:1) without it, else `otherwise`.
     func todayDateColor(_ isToday: Bool, badged: Bool, _ p: TimelinePalette, otherwise: CGColor) -> CGColor {
         guard isToday else { return otherwise }
-        return badged ? p.onAccent : p.accent
+        return badged ? p.onAccent : p.accentText
     }
 
     /// The open day's agenda card (Timeline column or Tiles tile): card background, separator stroke.

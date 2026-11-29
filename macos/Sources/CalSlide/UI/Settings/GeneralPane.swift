@@ -52,7 +52,7 @@ struct GeneralPane: View {
             } header: {
                 Text("Time slots")
             } footer: {
-                Text("With time slots on, these hours fill the height of the window. Fewer hours give each one more room. You can also drag the handles in the hour gutter, or use View → Hour Range.")
+                Text("With time slots on, these hours fill the height of the window. Fewer hours give each one more room (at least 4). You can also drag the handles in the hour gutter, or use View → Hour Range.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

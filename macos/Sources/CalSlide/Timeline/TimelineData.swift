@@ -38,8 +38,16 @@ final class TimelineData {
         timeFormat = prefs.timeFormat
         timeFormatter = prefs.timeFormat.formatter(calendar: model.indexer.calendar)
         firstWeekday = model.firstWeekday
-        weekCalendar = model.indexer.calendar
-        weekCalendar.firstWeekday = firstWeekday
+        weekCalendar = Self.weekCalendar(base: model.indexer.calendar, firstWeekday: model.firstWeekday)
+    }
+
+    /// The calendar week numbers come from: `base` starting on `firstWeekday`. Weeks starting on Monday are
+    /// ISO 8601 weeks (the first week has at least 4 days); other first days keep `base`'s rule.
+    static func weekCalendar(base: Calendar, firstWeekday: Int) -> Calendar {
+        var cal = base
+        cal.firstWeekday = firstWeekday
+        if firstWeekday == 2 { cal.minimumDaysInFirstWeek = 4 }
+        return cal
     }
 
     /// The frame for the current state at `size`.
@@ -142,7 +150,7 @@ final class TimelineData {
         if weekStart != firstWeekday {
             // Week starts and week numbers are in the cached headers.
             firstWeekday = weekStart
-            weekCalendar.firstWeekday = weekStart
+            weekCalendar = Self.weekCalendar(base: indexer.calendar, firstWeekday: weekStart)
             headers.removeAll(keepingCapacity: true)
         }
         let format = prefs.timeFormat

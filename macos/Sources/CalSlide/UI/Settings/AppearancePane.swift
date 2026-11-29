@@ -12,7 +12,7 @@ struct AppearancePane: View {
         let choice = prefs.accentChoice
         Form {
             Section {
-                LabeledContent("Accent colour") {
+                LabeledContent("Accent color") {
                     HStack(spacing: Theme.Space.s) {
                         ForEach(AccentChoice.presets, id: \.self) { option in
                             AccentSwatch(choice: option, selected: option == choice) { prefs.accentChoice = option }
@@ -26,10 +26,10 @@ struct AppearancePane: View {
                     get: { Color(nsColor: choice.colors().light) },
                     set: { prefs.accentChoice = .custom(AccentChoice.hex(NSColor($0))) }),
                             supportsOpacity: false) {
-                    Text(choice.isCustom ? "Custom colour (in use)" : "Custom colour")
+                    Text(choice.isCustom ? "Custom color (in use)" : "Custom color")
                 }
             } footer: {
-                Text("Marks today, the visible span in the year overview and the selected toolbar buttons. In Dark Mode a custom colour is made lighter when it would be hard to see.")
+                Text("Marks today, the visible span in the year overview and the selected toolbar buttons. A very pale or very dark custom color is adjusted in Light and Dark Mode so it stays easy to see.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -40,7 +40,7 @@ struct AppearancePane: View {
             } header: {
                 Text("Today")
             } footer: {
-                Text("Without the badge, today's date is written in the accent colour.")
+                Text("Without the badge, today's date is written in the accent color.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

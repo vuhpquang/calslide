@@ -17,6 +17,11 @@ enum Theme {
         let c = AccentState.shared.resolved
         return isDark(appearance) ? c.onAccent.dark : c.onAccent.light
     }
+    /// The accent as small text on the canvas (≥ 4.5:1; `AccentChoice.textColors`).
+    static let accentText = NSColor(name: "calslide.accentText") { appearance in
+        let c = AccentState.shared.resolved
+        return isDark(appearance) ? c.text.dark : c.text.light
+    }
     static let accentSoft = NSColor(name: "calslide.accentSoft") { appearance in
         let c = AccentState.shared.resolved
         return isDark(appearance) ? c.soft.dark : c.soft.light
@@ -301,9 +306,11 @@ final class AccentState: @unchecked Sendable {
         let accent: (light: NSColor, dark: NSColor)
         let onAccent: (light: NSColor, dark: NSColor)
         let soft: (light: NSColor, dark: NSColor)
+        let text: (light: NSColor, dark: NSColor)
 
         init(_ choice: AccentChoice) {
             accent = choice.colors()
+            text = choice.textColors()
             onAccent = choice.onAccent()
             soft = choice.soft()
         }

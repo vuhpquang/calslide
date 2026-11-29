@@ -12,8 +12,8 @@ extension AppIdentity {
         tagline: "Slide through your whole calendar at a glance",
         repo: "vuhpquang/calslide",
         firstYear: 2026,
-        // The About and Settings links take CalSlide's accent (teal unless the owner picked another).
-        accent: Color(nsColor: Theme.accent),
+        // The About and Settings links: CalSlide's own teal, fixed (app-shell views don't follow a later change).
+        accent: AccentChoice.teal.color,
         whatsNew: .automatic
     )
 }

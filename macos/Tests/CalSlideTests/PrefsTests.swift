@@ -16,6 +16,7 @@ final class PrefsTests: XCTestCase {
     override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suiteName)
         defaults = nil
+        Theme.setAccent(.teal)  // Prefs set the app-wide accent; leave it as other tests expect
     }
 
     func testDefaults() {
@@ -74,7 +75,6 @@ final class PrefsTests: XCTestCase {
         XCTAssertFalse(again.shadeWeekends)
         XCTAssertFalse(again.showOverview)
         XCTAssertEqual(again.launchShows, .thisMonth)
-        Theme.setAccent(.teal)
     }
 
     func testUnknownStoredValuesFallBackToDefaults() {

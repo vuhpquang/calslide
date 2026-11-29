@@ -29,12 +29,13 @@ struct ViewMenuState: Equatable {
     @MainActor
     init(prefs: Prefs, span: TimeSpan, canvasShown: Bool = true) {
         self.init(view: prefs.view, interaction: prefs.interaction, timeSlots: prefs.timeSlots,
-                  sidebarVisible: prefs.sidebarVisible, dayCount: span.dayCount, canvasShown: canvasShown)
-        hours = prefs.hourRange
+                  sidebarVisible: prefs.sidebarVisible, dayCount: span.dayCount, canvasShown: canvasShown,
+                  hours: prefs.hourRange)
     }
 
     init(view: ViewMode, interaction: Interaction, timeSlots: Bool, sidebarVisible: Bool, dayCount: Double,
-         canvasShown: Bool = true) {
+         canvasShown: Bool = true, hours: HourRange = .all) {
+        self.hours = hours
         self.view = view
         self.interaction = interaction
         self.timeSlots = timeSlots
@@ -47,9 +48,11 @@ struct ViewMenuState: Equatable {
     var canZoomIn: Bool { canvasShown && view == .timeline && dayCount > TimeSpan.minDays + 1e-6 }
     var canZoomOut: Bool { canvasShown && view == .timeline && dayCount < TimeSpan.maxDays - 1e-6 }
 
-    /// Hour Range items: enabled while the end they move can still move that way.
-    func canNudge(_ which: HourHandle, by hours: Int) -> Bool { canvasShown && self.hours.canNudge(which, by: hours) }
-    var canResetHours: Bool { canvasShown && hours != .all }
+    /// Hour Range items: with time slots on, enabled while the end they move can still move that way.
+    func canNudge(_ which: HourHandle, by hours: Int) -> Bool {
+        canvasShown && timeSlots && self.hours.canNudge(which, by: hours)
+    }
+    var canResetHours: Bool { canvasShown && timeSlots && hours != .all }
 
     var otherInteraction: Interaction { interaction == .slide ? .click : .slide }
     var interactionToggleTitle: String {
