@@ -1,0 +1,1 @@
+identifier "com.vuhpquang.calslide" and certificate leaf = H"d6c26e673b8fa1bcafc80a474e8b2489af7f05e5"
