@@ -176,7 +176,7 @@ swift build
 CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 # → /tmp/calslide-shots/<state>-{light,dark}.png:
 #   timeline-month-stacked, timeline-month-slots, timeline-slide-open, timeline-click-card,
-#   timeline-week, timeline-year, tiles, tiles-slide, detail-popover, access-denied,
+#   timeline-week, timeline-year, tiles, tiles-slide, detail-popover, hover-card, access-denied,
 #   access-request, settings-{general,calendars,updates,about}, about
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```
@@ -186,5 +186,10 @@ Snapshot runs use `FixtureSource` and a throwaway defaults domain. They never to
 
 ## 12. Known gaps
 
-- Render not verified: no app UI exists yet (2026-11-29). Everything above is the picked direction C
-  of the interactive prototype, to be confirmed by the first `design-check`.
+- Timeline renders (month stacked/slots, slide open, click open day, week, year, details, hover card)
+  were checked light + dark when the canvas was built (2026-11-29); tiles, access states, Settings and
+  About are not built yet. The full `design-check` loop runs in Task 10.
+- `timeline-click-card` shows the opened day only: an `NSPopover` can't render offscreen, so the hover
+  card's content is rendered on its own as `hover-card`.
+- At month zoom (≈38 pt columns) the stacked days show coloured ticks, as in the prototype; titles appear
+  as a day slides open.

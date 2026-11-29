@@ -16,7 +16,19 @@ Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calsli
 
 ```bash
 swift build && swift test
+CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide          # offscreen renders on fixtures (DESIGN.md §11)
+CALSLIDE_FIXTURES=1 swift run CalSlide                                 # debug run on fixture calendars
+swift build -c release && CALSLIDE_BENCH=1 .build/release/CalSlide     # timeline frame bench (fixtures)
 ```
+
+## Performance
+
+The slide must hold 120 Hz: a timeline frame (frame build + draw) has an 8.3 ms p95 budget.
+`CALSLIDE_BENCH=1` sweeps the open day across a 31-day month (120 steps × 3) at 1180 × 622 pt, 2×, and
+prints p50/p95. Release build, 2026-11-29 (Apple silicon): **stacked p50 2.6 ms / p95 3.3 ms; time slots
+p50 3.7 ms / p95 4.7 ms**; the frame build is ~0.02 ms (everything per-day is cached per store revision).
+What it cost before: translucent fills over full-height columns (the weekend wash) dominated at 6–7 ms
+p95; the palette now pre-composites it into an opaque colour. Keep large fills opaque.
 
 ## Layout
 
