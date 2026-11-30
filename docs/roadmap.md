@@ -18,24 +18,22 @@ another app's data.
   (`DESIGN.md` §12).
 - app-shell: About links use the system link blue instead of the app's accent — fix in app-shell, then
   bump it here.
+- Left from the 0.2.0 final review (minor): a done task's pale fill looks
+  like a bright patch on the off-hours wash in Light; ZenTask's share toggle flipped off→on quickly can
+  leave no feed until the next edit; CalSlide re-reads the feed on every `widget.json` write in the same
+  folder; each feed change refetches every loaded month; a non-URL-safe task id loses "Open in ZenTask";
+  all-day feed items keep the old time zone until ZenTask rewrites the feed.
 
 ## Next phase — owner's requests (2026-11-30)
 
-1. **Light / Dark / System appearance** in Settings → Appearance. Today the app only follows the system.
-   Persisted like every other setting; the year band, canvas and Settings follow it.
-2. **Working hours highlight.** Pick the working days (default Mon–Fri) and hours (default 09:00–18:00)
-   in Settings; the canvas tints those hours (time slots on) or those days (stacked / Tiles). Off/on
-   toggle. Relates to the existing hour range handles — they set what is *shown*, this sets what is
-   *highlighted*; the spec must keep the two from being confused.
+1. ~~Light / Dark / System appearance~~ — done in 0.2.0.
+2. ~~Working hours highlight~~ — done in 0.2.0 (work days + hours, days off and off-hours shaded).
 3. **"What's in this day" summary.** Clicking a day opens a modal that summarises the whole day: all-day
    items, timed events in order, free gaps, counts per calendar. Open question for the spec: how it
    coexists with Click mode (where a click already opens the day) — e.g. click the day header / date,
    double-click, or Space on the focused day.
-4. **ZenTask on the calendar.** Show the owner's ZenTask tasks (with a due date / time) next to calendar
-   events, read-only, with their list colour; toggle per list like calendars. Open question: the source —
-   ZenTask's Ktor server API (needs the server URL + a token, works when ZenTask's Mac app is closed) vs.
-   reading ZenTask's local data on the Mac. Clicking a task should open it in ZenTask (URL scheme), never
-   edit it in CalSlide.
+4. ~~ZenTask on the calendar~~ — done in 0.2.0 through a local feed file ZenTask writes (no network;
+   spec `docs/superpowers/specs/2026-11-30-calslide-0.2.0-design.md`). Not advertised publicly.
 5. **Custom highlighted days.** Pick dates (one or a range) to highlight, with a colour and an optional
    label (trips, deadlines, holidays). Stored in CalSlide's own settings, not in a calendar. Shown on the
    canvas and in the year band.

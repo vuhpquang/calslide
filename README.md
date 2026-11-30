@@ -20,7 +20,9 @@ subscribed calendars — and never changes them.
 - **Time slots on or off.** Events at their exact hour, or stacked as a list. Drag the top or bottom of
   the hour range to show only the hours you care about.
 - **Today stands out** with a border, a wash and a date badge — each one optional.
-- **Your colors.** Pick an accent color; events keep their calendar colors. Light and Dark Mode.
+- **Your colors.** Pick an accent color; events keep their calendar colors. Follow the system, or keep
+  CalSlide Light or Dark.
+- **Working time.** Pick your work days and hours; days off and the hours outside work are shaded.
 - **Choose which calendars show** from the sidebar (`⌥⌘S`) or Settings.
 
 ![Settings → Appearance](docs/images/settings-appearance.png)
