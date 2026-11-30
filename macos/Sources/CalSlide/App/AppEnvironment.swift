@@ -9,6 +9,7 @@ final class AppEnvironment {
     static let shared: AppEnvironment = {
         let env = AppEnvironment(source: DataSourceChoice.make(now: Date()), defaults: CalSlideDefaults.store)
         env.followReduceMotion()
+        env.zenTask?.start()
         env.spanAutosave = SpanAutosave(model: env.timeline) { [weak prefs = env.prefs] in prefs?.span = $0 }
         return env
     }()
@@ -19,12 +20,17 @@ final class AppEnvironment {
     let timeline: TimelineModel
     /// Saves the visible span once it settles (the app's environment only; snapshots and tests don't save).
     var spanAutosave: SpanAutosave?
+    /// The ZenTask feed reader, when the source includes one (the app's own; tests and snapshots may not).
+    let zenTask: ZenTaskSource?
 
     init(source: EventSource, defaults: UserDefaults, calendar: Calendar = .current,
          reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
          clock: @escaping () -> Date = { Date() }) {
         indexer = DayIndexer(calendar: calendar)
         prefs = Prefs(defaults: defaults, reduceMotion: reduceMotion)
+        let combined = source as? CombinedSource
+        zenTask = combined?.zentask
+        combined?.bind(prefs: prefs)
         store = CalendarStore(source: source, indexer: indexer, prefs: prefs)
         timeline = TimelineModel(indexer: indexer, prefs: prefs, store: store, reduceMotion: reduceMotion, clock: clock)
     }

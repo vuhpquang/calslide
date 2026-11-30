@@ -43,9 +43,13 @@ public struct CalEvent: Identifiable, Hashable, Sendable {
     public let url: URL?
     public let attendees: [String]
     public let externalID: String?
+    /// A completed task (ZenTask): drawn dimmed with a struck-through title. Always false for calendar events.
+    public let isDone: Bool
 
     public init(id: String, calendarID: String, title: String, start: Date, end: Date, isAllDay: Bool,
-                location: String?, notes: String?, url: URL?, attendees: [String], externalID: String?) {
+                location: String?, notes: String?, url: URL?, attendees: [String], externalID: String?,
+                isDone: Bool = false) {
+        self.isDone = isDone
         self.id = id
         self.calendarID = calendarID
         self.title = title

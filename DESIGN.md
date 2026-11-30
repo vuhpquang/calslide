@@ -199,7 +199,13 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
 - **Calendar sidebar:** stock `NavigationSplitView` sidebar (hidden by default, ⌘⌥S, remembered) of stock
   checkboxes grouped by account (sorted by account, then calendar), each labelled with an 8 pt swatch in
   the calendar colour and the title; one borderless "Hide all" / "Show all" per account in its header.
-  Settings → Calendars is the same `CalendarList` in a grouped form.
+  Settings → Calendars is the same `CalendarList` in a grouped form, with a "ZenTask" section above it
+  (one stock toggle, "Show ZenTask tasks", footer "Dated tasks from ZenTask on this Mac. Each list is a
+  calendar below.") that exists only while ZenTask's feed file does; the lists form a "ZenTask" group.
+- **ZenTask tasks** draw as events in their list's colour (neutral grey without one). A done task keeps its
+  fill but its title is secondary text with a 1 pt strike through the x-height (all-day bars, stacked rows,
+  slot labels, tile rows); the hover card strikes it and the details popover adds a "Status: Done" row. Its
+  popover says "List" instead of "Calendar" and offers "Open in ZenTask" instead of "Open in Calendar".
 - **Access states:** replace the year band and the canvas: a left-aligned column (`statePanel` wide)
   centred in the canvas, a `.title` SF Symbol (`calendar`, `calendar.badge.exclamationmark` when
   denied), a `.title3` semibold line, an explanation in `Theme.secondaryText` (≥ 4.5:1) and one prominent
@@ -297,6 +303,8 @@ CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 #   chrome: window-toolbar (1180 × 52), window-sidebar, access-request, access-denied, no-calendars,
 #   settings-{general,appearance,calendars,updates,about} (720 × 500), settings-appearance-full (720 × 900),
 #   settings-appearance-{dark,light}-forced;
+#   zentask-tasks, zentask-tasks-slots (week, made-up fixture feed), zentask-detail-popover (a done task),
+#   zentask-hover-card, zentask-settings-calendars (720 × 700);
 #   plus menus.txt (the View menu, submenus included, in three states)
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```

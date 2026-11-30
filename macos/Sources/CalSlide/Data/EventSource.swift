@@ -36,14 +36,17 @@ protocol EventSource: AnyObject {
 
 enum DataSourceChoice {
     /// Fixtures when `CALSLIDE_FIXTURES=1`, a snapshot run (`CALSLIDE_SNAPSHOT`) or the bench
-    /// (`CALSLIDE_BENCH`), else the real calendars.
+    /// (`CALSLIDE_BENCH`), else the real calendars; either way combined with the ZenTask feed. Fixture runs
+    /// never read the real feed: they only see one named by `CALSLIDE_ZENTASK_FEED` (DEBUG).
     @MainActor
     static func make(now: Date) -> EventSource {
         let env = ProcessInfo.processInfo.environment
         if env["CALSLIDE_FIXTURES"] == "1" || env["CALSLIDE_SNAPSHOT"] != nil || env["CALSLIDE_BENCH"] != nil {
-            return FixtureSource(now: now)
+            let fixtureFeed = ZenTaskSource.overrideURL()
+                ?? URL(fileURLWithPath: "/dev/null/calslide-no-zentask-feed.json")
+            return CombinedSource(base: FixtureSource(now: now), zentask: ZenTaskSource(url: fixtureFeed))
         }
-        return EventKitSource()
+        return CombinedSource(base: EventKitSource(), zentask: ZenTaskSource(url: ZenTaskSource.defaultURL()))
     }
 }
 

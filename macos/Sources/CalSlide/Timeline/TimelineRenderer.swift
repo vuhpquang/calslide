@@ -39,6 +39,8 @@ struct EventItem: Sendable {
     /// Start time as shown ("09:30").
     let time: String
     let paint: EventPaint
+    /// A completed ZenTask task: secondary title, struck through.
+    var isDone = false
 }
 
 struct DayContent: Sendable {
@@ -70,6 +72,7 @@ struct AllDayItem: Sendable {
     let firstDay: Int
     let lastDay: Int
     let row: Int
+    var isDone = false
 }
 
 /// Today's highlight parts (Settings → Appearance). With all off, today is only its date in the accent.
@@ -633,16 +636,16 @@ final class TimelineRenderer {
                     let line1 = rect.minY + R.agendaTop + title.ascender
                     let line2 = line1 - title.descender + TextStyle.caption.font.ascender
                     put(e.time, .time, x: textX, baseline: line1, maxWidth: timeWidth + Theme.Size.gridLine, p.secondary, ctx)
-                    put(e.title, .eventTitle, x: titleX, baseline: line1, maxWidth: textRight - titleX, p.label, ctx)
+                    put(e.title, .eventTitle, x: titleX, baseline: line1, maxWidth: textRight - titleX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
                     put(location, .caption, x: titleX, baseline: line2, maxWidth: textRight - titleX, p.secondary, ctx)
                 } else {
                     let baseline = centredBaseline(rect, .eventTitle)
                     put(e.time, .time, x: textX, baseline: baseline, maxWidth: timeWidth + Theme.Size.gridLine, p.secondary, ctx)
-                    put(e.title, .eventTitle, x: titleX, baseline: baseline, maxWidth: textRight - titleX, p.label, ctx)
+                    put(e.title, .eventTitle, x: titleX, baseline: baseline, maxWidth: textRight - titleX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
                 }
             } else {
                 put(e.title, .eventTitle, x: textX, baseline: centredBaseline(rect, .eventTitle),
-                    maxWidth: textRight - textX, p.label, ctx)
+                    maxWidth: textRight - textX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
             }
             if hasDot { overlapDot(CGPoint(x: x + w - R.dotInset, y: rect.midY), p, ctx) }
             hits.append(HitRegion(rect: rect, eventID: e.id))
@@ -693,7 +696,7 @@ final class TimelineRenderer {
             if h >= S.titleMinHeight {
                 let title = TextStyle.eventTitle.font
                 let titleBaseline = min(y1 + S.topPadding + title.ascender, centredBaseline(rect, .eventTitle))
-                put(e.title, .eventTitle, x: textX, baseline: titleBaseline, maxWidth: maxW, p.label, ctx)
+                put(e.title, .eventTitle, x: textX, baseline: titleBaseline, maxWidth: maxW, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
                 if h >= S.detailMinHeight && level == .full {
                     let detail = e.location.map { "\(e.time) · \($0)" } ?? e.time
                     let line2 = titleBaseline - title.descender + TextStyle.caption.font.ascender
@@ -833,7 +836,8 @@ final class TimelineRenderer {
         ctx.fillPath()
         if w >= Theme.Row.textMinWidth {
             put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset, baseline: centredBaseline(rect, .captionStrong),
-                maxWidth: w - 2 * Theme.Row.allDayTextInset, p.label, ctx)
+                maxWidth: w - 2 * Theme.Row.allDayTextInset, bar.isDone ? p.secondary : p.label, ctx,
+                strike: bar.isDone)
         }
         hits.append(HitRegion(rect: rect, eventID: bar.id))
     }
@@ -868,8 +872,16 @@ final class TimelineRenderer {
     /// Draws `string` at a baseline, truncated to `maxWidth`. Returns the drawn width.
     @discardableResult
     func put(_ string: String, _ style: TextStyle, x: CGFloat, baseline: CGFloat, maxWidth: CGFloat,
-                     _ color: CGColor, _ ctx: CGContext) -> CGFloat {
+                     _ color: CGColor, _ ctx: CGContext, strike: Bool = false) -> CGFloat {
         guard let (line, width) = text.line(string, style, maxWidth: maxWidth) else { return 0 }
+        defer {
+            if strike {
+                // A done task: a hairline through the middle of the x-height, in the text's own colour.
+                ctx.setFillColor(outsideText ?? color)
+                ctx.fill(CGRect(x: x, y: baseline - style.font.xHeight / 2 - Theme.Size.gridLine / 2, width: width,
+                                height: Theme.Size.gridLine))
+            }
+        }
         if let outside = outsideText {
             // A faded day outside the month: its text stays opaque and readable.
             ctx.saveGState()

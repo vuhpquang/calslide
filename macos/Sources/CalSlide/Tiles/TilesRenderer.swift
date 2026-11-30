@@ -268,7 +268,7 @@ extension TimelineRenderer {
             put(e.time, .time, x: textX, baseline: baseline, maxWidth: frame.timeWidth + Theme.Size.gridLine,
                 p.secondary, ctx)
             put(e.title, .eventTitle, x: titleX, baseline: baseline,
-                maxWidth: labelRight - (hasDot ? R.dotReserve : R.endInset) - titleX, p.label, ctx)
+                maxWidth: labelRight - (hasDot ? R.dotReserve : R.endInset) - titleX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
             if hasDot { overlapDot(CGPoint(x: labelRight - R.dotInset, y: label.midY), p, ctx) }
             hits.append(HitRegion(rect: label, eventID: e.id))
             hits.append(HitRegion(rect: block, eventID: e.id))

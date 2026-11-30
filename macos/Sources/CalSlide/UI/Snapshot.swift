@@ -106,6 +106,7 @@ enum Snapshot {
                           to: dir.appendingPathComponent("hover-card-\(mode).png"))
         }
 
+        await renderZenTask(dir: dir)
         await renderChrome(env, dir: dir)
     }
 
@@ -435,4 +436,77 @@ struct UpToDateTransport: UpdateTransport {
 
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+// MARK: ZenTask tasks (made-up fixture feed; never the real file)
+
+extension Snapshot {
+    /// A fixture feed around "today" (Wed 2026-12-09): three lists (one without a colour), timed and all-day
+    /// tasks, two done, one across several days.
+    static func fixtureFeedJSON(calendar: Calendar, today: Date) -> String {
+        func ms(_ dayOffset: Int, _ hour: Int = 0, _ minute: Int = 0) -> Int64 {
+            let day = calendar.date(byAdding: .day, value: dayOffset, to: calendar.startOfDay(for: today)) ?? today
+            let date = calendar.date(byAdding: DateComponents(hour: hour, minute: minute), to: day) ?? day
+            return Int64(date.timeIntervalSince1970 * 1000)
+        }
+        func item(_ id: String, _ list: String, _ title: String, _ start: Int64, _ end: Int64, allDay: Bool = false,
+                  done: Bool = false) -> String {
+            #"{"id":"\#(id)","taskId":"\#(id)","listId":"\#(list)","title":"\#(title)","start":\#(start),"end":\#(end),"allDay":\#(allDay),"done":\#(done)}"#
+        }
+        let items = [
+            item("t1", "inbox", "Send invoice", ms(-1, 11), ms(-1, 11, 30)),
+            item("t2", "inbox", "Pay rent", ms(0, 9), ms(0, 9, 30), done: true),
+            item("t3", "errands", "Book flights", ms(0, 15), ms(0, 15, 30)),
+            item("t4", "errands", "Renew passport", ms(0), ms(1), allDay: true),
+            item("t5", "inbox", "Call the dentist", ms(1, 14), ms(1, 14, 30)),
+            item("t6", "reading", "Write chapter 3", ms(1), ms(4), allDay: true),
+            item("t7", "inbox", "Water the plants", ms(2, 10), ms(2, 10, 30), done: true),
+        ].joined(separator: ",")
+        return ##"{"version":1,"generatedAt":1,"lists":[{"id":"inbox","name":"Inbox","color":"#5B5FE9"},{"id":"errands","name":"Errands","color":"#C2417D"},{"id":"reading","name":"Reading"}],"items":[\##(items)]}"##
+    }
+
+    /// The timeline with ZenTask tasks (stacked and with time slots), the hover card and details of a done
+    /// task, and Settings → Calendars with its ZenTask section.
+    static func renderZenTask(dir: URL) async {
+        let now = FixtureEnvironment.now
+        let feed = dir.appendingPathComponent("zentask-fixture-feed.json")
+        try? fixtureFeedJSON(calendar: .current, today: now).write(to: feed, atomically: true, encoding: .utf8)
+        let zen = ZenTaskSource(url: feed)
+        zen.loadNow()
+        let env = AppEnvironment(source: CombinedSource(base: FixtureSource(now: now), zentask: zen),
+                                 defaults: CalSlideDefaults.store, reduceMotion: false, clock: { now })
+        await env.store.waitForLoads()
+        for (name, slots) in [("zentask-tasks", false), ("zentask-tasks-slots", true)] {
+            prepare(.week, env)
+            env.prefs.timeSlots = slots
+            await env.store.waitForLoads()
+            for (mode, appearance) in appearances {
+                renderTimeline(env, appearance: appearance, to: dir.appendingPathComponent("\(name)-\(mode).png"))
+            }
+        }
+        prepare(.monthStacked, env)
+        await env.store.waitForLoads()
+        let today = env.timeline.today
+        let data = TimelineData(model: env.timeline, store: env.store, prefs: env.prefs)
+        if let done = env.store.dayEvents(today).timed.first(where: \.isDone) {
+            let detail = EventDetail(event: done, calendars: env.store.calendars, indexer: env.indexer,
+                                     timeString: data.timeString)
+            for (mode, appearance) in appearances {
+                renderSwiftUI(EventDetailView(detail: detail), appearance: appearance,
+                              to: dir.appendingPathComponent("zentask-detail-popover-\(mode).png"))
+            }
+        }
+        let card = HoverCardContent(day: today, events: env.store.dayEvents(today), calendars: env.store.calendars,
+                                    indexer: env.indexer, timeString: data.timeString)
+        for (mode, appearance) in appearances {
+            renderSwiftUI(HoverCardView(content: card), appearance: appearance,
+                          to: dir.appendingPathComponent("zentask-hover-card-\(mode).png"))
+        }
+        let size = CGSize(width: ShellTokens.Size.settingsWidth, height: 700)
+        let updater = Updater(app: .calSlide, matcher: .dmg,
+                              settings: UserDefaultsUpdateSettings(defaults: CalSlideDefaults.store),
+                              transport: UpToDateTransport())
+        renderHosted(dir, "zentask-settings-calendars", size: size,
+                     SettingsPreview(env: env, updater: updater, pane: .calendars))
+    }
 }

@@ -10,6 +10,7 @@ struct HoverCardContent {
         let color: Color
         let time: String
         let title: String
+        var isDone = false
     }
 
     let title: String
@@ -27,8 +28,9 @@ struct HoverCardContent {
         title = date.formatted(Date.FormatStyle(calendar: indexer.calendar, timeZone: indexer.calendar.timeZone)
             .weekday(.wide).day().month(.wide))
         let all = events.allDay.map { Row(id: $0.id, color: color($0.calendarID), time: String(localized: "all day"),
-                                          title: $0.title) }
-            + events.timed.map { Row(id: $0.id, color: color($0.calendarID), time: timeString($0.start), title: $0.title) }
+                                          title: $0.title, isDone: $0.isDone) }
+            + events.timed.map { Row(id: $0.id, color: color($0.calendarID), time: timeString($0.start), title: $0.title,
+                                                                           isDone: $0.isDone) }
         rows = Array(all.prefix(Theme.Size.hoverCardMaxEvents))
         more = max(all.count - Theme.Size.hoverCardMaxEvents, 0)
     }
@@ -56,8 +58,11 @@ struct HoverCardView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                             Text(row.title)
+                                .strikethrough(row.isDone)
+                                .foregroundStyle(row.isDone ? .secondary : .primary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
+                                .accessibilityValue(row.isDone ? Text("Done") : Text(verbatim: ""))
                         }
                     }
                 }

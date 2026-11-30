@@ -15,6 +15,9 @@ struct EventDetail {
     let notes: String?
     let attendees: [String]
     let externalID: String?
+    /// A ZenTask task: `zentask://task/<id>`, opened by "Open in ZenTask" instead of "Open in Calendar".
+    let taskURL: URL?
+    let isDone: Bool
 
     @MainActor
     init(event e: CalEvent, calendars: [CalendarInfo], indexer: DayIndexer, timeString: (Date) -> String) {
@@ -40,6 +43,8 @@ struct EventDetail {
         notes = (e.notes?.isEmpty ?? true) ? nil : e.notes
         attendees = e.attendees
         externalID = e.externalID
+        taskURL = e.url.flatMap { $0.scheme == "zentask" ? $0 : nil }
+        isDone = e.isDone
     }
 }
 
@@ -47,6 +52,7 @@ struct EventDetailView: View {
     let detail: EventDetail
     var onClose: () -> Void = {}
     var onOpenInCalendar: () -> Void = {}
+    var onOpenInZenTask: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -66,7 +72,10 @@ struct EventDetailView: View {
             }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Theme.Space.m, verticalSpacing: Theme.Space.s) {
                 row("When") { Text(detail.when) }
-                row("Calendar") {
+                if detail.isDone {
+                    row("Status") { Text("Done") }
+                }
+                row(detail.taskURL == nil ? "Calendar" : "List") {
                     HStack(spacing: Theme.Space.xs + Theme.Space.xxs) {
                         RoundedRectangle(cornerRadius: Theme.Radius.swatch, style: .continuous)
                             .fill(detail.calendarColor)
@@ -99,7 +108,11 @@ struct EventDetailView: View {
             }
             HStack {
                 Spacer()
-                Button("Open in Calendar", action: onOpenInCalendar)
+                if detail.taskURL == nil {
+                    Button("Open in Calendar", action: onOpenInCalendar)
+                } else {
+                    Button("Open in ZenTask", action: onOpenInZenTask)
+                }
             }
         }
         .font(.callout)
@@ -143,11 +156,16 @@ final class EventDetailPopover: NSObject, NSPopoverDelegate {
         popover.animates = false  // only the slide animates
         popover.delegate = self
         let externalID = detail.externalID
+        let taskURL = detail.taskURL
         popover.contentViewController = NSHostingController(rootView: EventDetailView(
             detail: detail,
             onClose: { [weak self] in self?.close() },
             onOpenInCalendar: { [weak self] in
                 CalendarLink.open(externalID: externalID)
+                self?.close()
+            },
+            onOpenInZenTask: { [weak self] in
+                if let taskURL { NSWorkspace.shared.open(taskURL) }
                 self?.close()
             }))
         eventID = id

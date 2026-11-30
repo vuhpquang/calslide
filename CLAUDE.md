@@ -29,8 +29,9 @@ swift build -c release && CALSLIDE_BENCH=1 .build/release/CalSlide     # timelin
 The slide must hold 120 Hz: a timeline frame (frame build + draw) has an 8.3 ms p95 budget.
 `CALSLIDE_BENCH=1` sweeps the open day across a 31-day month (120 steps × 3) at 1180 × 622 pt, 2×, then
 the open tile across the month grid row by row, and prints p50/p95. Release build, 2026-11-29 (Apple
-silicon, 0.2.0 with the off-hours wash on): **timeline stacked p50 2.2 ms / p95 2.5 ms; time slots p50 3.3 ms /
-p95 3.8 ms; tiles stacked p50 3.6 ms / p95 4.2 ms; tiles time slots p50 3.0 ms / p95 3.4 ms** (before 0.2.0:
+silicon, 0.2.0 with the off-hours wash and ZenTask support): **timeline stacked p50 2.4 ms / p95 3.0 ms;
+time slots p50 3.8 ms / p95 4.1 ms; tiles stacked p50 3.4 ms / p95 3.8 ms; tiles time slots p50 3.1 ms /
+p95 3.3 ms** (before 0.2.0:
 2.3 / 3.1 / 3.4 / 2.6 ms p95); the frame build is ~0.02 ms (everything
 per-day is cached per store revision). Tiles stacked costs most: ~35 tiles of text whose truncation
 changes as the slide resizes them (truncated lines are cached per 2 pt width bucket).
@@ -66,6 +67,19 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
   `calslide.shadeOffHours`; `calslide.shadeWeekends` keeps its key (UI: "Shade days off"). Forced-appearance snapshots (`appearance-{dark,light}-forced-*`) render with no appearance of their own, so a Mac already in Dark Mode is only proven by the Light ones. Days off come from
   the work days (`DayHeader.isDayOff`, cached per `workDays`), not the locale's weekend. Logic in
   `CalSlideCore/WorkingTime`.
+- ZenTask tasks (0.2.0, **not advertised**: no README, portfolio, App Depot or release-notes mention).
+  ZenTask's Mac app writes `~/Library/Application Support/ZenTask/calendar-feed.json` (Debug builds
+  `ZenTask-dev/`; version 1, `JSONEncoder` `.sortedKeys`, `color` omitted when nil, replaced atomically about
+  1 s after its data changes). CalSlide reads only that file (`CalSlideCore/ZenTaskFeed` decodes it; nil =
+  no data for garbage, half-written or version ≠ 1). `Data/ZenTaskSource` watches the **folder**
+  (`DispatchSource`, the file is replaced by a rename) and rechecks on `didBecomeActive`;
+  `Data/CombinedSource` = EventKit (or fixtures) + the feed's lists as calendars `zentask:<listId>` in a
+  "ZenTask" group, events with `zentask://task/<taskId>` urls and `isDone`. `calslide.zentask` (default on)
+  off = nothing ZenTask anywhere; hiding lists uses `calslide.hiddenCalendars` like any calendar. Settings →
+  Calendars shows its ZenTask section only while the file exists. DEBUG-only
+  `CALSLIDE_ZENTASK_FEED=<path>` points at a hand-written feed (also in fixture runs, which otherwise never
+  read the real file). `ReadOnlyTests` bans `URLSession`, `URLRequest`, `NWConnection`, `import Network`,
+  `NSURLConnection` in `Sources/` (app-shell's updater lives in `Vendor/`).
 
 - Calendars permission (TCC) and in-app updates both pin the designated requirement of
   **"CalSlide Self-Signed"** (sha1 `d6c26e67…05e5`, `macos/scripts/release-requirement.txt`). Backup:

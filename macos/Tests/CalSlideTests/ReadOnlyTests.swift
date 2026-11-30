@@ -87,4 +87,22 @@ final class ReadOnlyTests: XCTestCase {
             XCTAssertEqual(Self.violations(in: [(name, line)]), [], "\(name): \(line)")
         }
     }
+
+    /// CalSlide never opens a network connection (app-shell's updater, in Vendor/, is the only exception).
+    static let networkTokens = ["URLSession", "URLRequest", "NWConnection", "import Network", "NSURLConnection"]
+
+    func testOwnSourcesNeverUseTheNetwork() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources")
+        let urls = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertGreaterThan(urls.count, 20)
+        var found: [String] = []
+        for url in urls {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for token in Self.networkTokens where text.contains(token) { found.append("\(url.lastPathComponent): \(token)") }
+        }
+        XCTAssertEqual(found, [])
+    }
 }

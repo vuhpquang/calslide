@@ -82,6 +82,7 @@ final class Prefs {
         static let workStart = "calslide.workStart"
         static let workEnd = "calslide.workEnd"
         static let shadeOffHours = "calslide.shadeOffHours"
+        static let zentask = "calslide.zentask"
         static let showOverview = "calslide.showOverview"
         static let launchShows = "calslide.launchShows"
         /// The selected Settings pane (stored by `@AppStorage` in `CalSlideApp`).
@@ -172,6 +173,9 @@ final class Prefs {
     var workEnd: Int { didSet { defaults.set(workEnd, forKey: Key.workEnd) } }
     /// With time slots on, the hours outside working time get the days-off wash.
     var shadeOffHours: Bool { didSet { defaults.set(shadeOffHours, forKey: Key.shadeOffHours) } }
+    /// Show the dated ZenTask tasks from the local feed (Settings → Calendars; the section only exists while
+    /// the feed file does).
+    var zentask: Bool { didSet { defaults.set(zentask, forKey: Key.zentask) } }
     /// All of it at once, always valid (Settings sets it).
     var workingTime: WorkingTime {
         get { WorkingTime(days: workDays, start: workStart, end: workEnd) }
@@ -221,6 +225,7 @@ final class Prefs {
         workStart = work.start
         workEnd = work.end
         shadeOffHours = defaults.object(forKey: Key.shadeOffHours) as? Bool ?? true
+        zentask = defaults.object(forKey: Key.zentask) as? Bool ?? true
         showOverview = defaults.object(forKey: Key.showOverview) as? Bool ?? true
         launchShows = defaults.string(forKey: Key.launchShows).flatMap(LaunchShows.init(rawValue:)) ?? .lastPlace
         Theme.setAccent(AccentChoice.parse(accent))

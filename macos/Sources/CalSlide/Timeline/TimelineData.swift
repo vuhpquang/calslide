@@ -200,7 +200,8 @@ final class TimelineData {
         let items = events.timed.map { e in
             EventItem(id: e.id, title: e.title.isEmpty ? String(localized: "New Event") : e.title,
                       location: (e.location?.isEmpty ?? true) ? nil : e.location,
-                      time: timeFormatter.string(from: e.start), paint: paint(e.calendarID))
+                      time: timeFormatter.string(from: e.start), paint: paint(e.calendarID),
+                      isDone: e.isDone)
         }
         var frames: [String: TimedFrame] = [:]
         if slots {
@@ -258,7 +259,7 @@ final class TimelineData {
         let items = bars.compactMap { b -> AllDayItem? in
             guard let e = byID[b.eventID] else { return nil }
             return AllDayItem(id: e.id, title: e.title, paint: paint(e.calendarID), firstDay: b.firstDay,
-                              lastDay: b.lastDay, row: b.row)
+                              lastDay: b.lastDay, row: b.row, isDone: e.isDone)
         }
         let rows = (bars.map(\.row).max() ?? -1) + 1
         return (items, rows)
