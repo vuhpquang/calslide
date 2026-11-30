@@ -119,6 +119,16 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
   Day Summary (Space; enabled only while the main window is key, `ViewMenuState.canvasKey` — a no-modifier menu
   key would take Space from other windows' controls; checked that it never fires while a text field is being
   edited) and View → Highlight Day… (⌥⌘H).
+- Time zone / locale changes (0.3.0): `DayIndexer` copies share one state; `AppEnvironment.useCalendar(_:)`
+  (on `NSSystemTimeZoneDidChange` / `NSCurrentLocaleDidChange`) calls `indexer.update(calendar:)`, which bumps
+  `generation`; `TimelineData`, `OverviewBand` and the month-grid cache rebuild when it changes, the store
+  refetches (`calendarChanged()`), and the timeline recentres on the same calendar date. Anything new that
+  caches day indices or day-derived strings must key on `indexer.generation`.
+- ZenTask feed (0.3.0): the folder watcher reloads only when `calendar-feed.json`'s modification date or size
+  changed (`ZenTaskSource.reloadIfChanged`); a feed or setting change swaps just the `zentask:` events in the
+  loaded months (`CalendarStore.tasksChanged`, via `CombinedSource.onTasksChange`), no EventKit refetch; task
+  URLs are `zentask://task/<percent-encoded id>` (`ZenTaskFeed.taskURL`). Done-task fills are translucent so
+  they take the wash or tint under them (`EventPaint` with `emphasis < 1`).
 - Calendar access granted (or withdrawn) in System Settings while the app runs: `EventKitSource` rechecks on
   `didBecomeActive`, recreates its `EKEventStore` on the grant and fires `onChange`; the store then queues
   every month a view asked for.

@@ -18,7 +18,7 @@ struct EventPaint: @unchecked Sendable {
     /// The fill is the tint composited over the canvas into one opaque colour, so an event keeps its hue on
     /// today's background and the weekend wash (a translucent fill blended with the teal wash turned muddy).
     /// `emphasis` (default 1) scales the fill, tick and stripe strength: `Theme.doneEmphasis` for a done task,
-    /// pre-composited like the rest, so a dimmed fill is opaque too.
+    /// translucent (see below), so it blends with whatever is under it.
     @MainActor
     init(_ color: CGColor, emphasis: CGFloat = 1) {
         self.init(light: color, dark: color, emphasis: emphasis)
@@ -30,8 +30,12 @@ struct EventPaint: @unchecked Sendable {
         solid = emphasis < 1 ? (light.copy(alpha: light.alpha * emphasis) ?? light) : light
         solidDark = emphasis < 1 ? (dark.copy(alpha: dark.alpha * emphasis) ?? dark) : dark
         let canvas = Theme.canvasColors
-        fills = (Theme.over(light.copy(alpha: Theme.eventFillAlpha(dark: false) * emphasis) ?? light, canvas.light),
-                 Theme.over(dark.copy(alpha: Theme.eventFillAlpha(dark: true) * emphasis) ?? dark, canvas.dark))
+        let lightFill = light.copy(alpha: Theme.eventFillAlpha(dark: false) * emphasis) ?? light
+        let darkFill = dark.copy(alpha: Theme.eventFillAlpha(dark: true) * emphasis) ?? dark
+        // A normal event's fill is composited over the canvas into one opaque colour. A dimmed one (a done
+        // task) stays translucent, so it blends with the surface it actually sits on (the days-off wash, a
+        // highlight's tint, today's background) instead of showing as a bright patch.
+        fills = emphasis < 1 ? (lightFill, darkFill) : (Theme.over(lightFill, canvas.light), Theme.over(darkFill, canvas.dark))
         ticks = (light.copy(alpha: Theme.eventTickAlpha(dark: false) * emphasis) ?? light,
                  dark.copy(alpha: Theme.eventTickAlpha(dark: true) * emphasis) ?? dark)
     }
@@ -177,6 +181,9 @@ struct TimelinePalette {
     let outsideText: CGColor
     /// The title of a done task: secondary text made readable (≥ 4.5:1) on its dimmed fill, whatever the colour.
     let doneText: CGColor
+    /// Every opaque surface a day can have (canvas, days-off wash, today's background, the card, every
+    /// highlight tint over each): what a translucent done-task fill can sit on.
+    let surfaces: [CGColor]
     /// Highlight tints, opaque and pre-composited over each surface a day can have.
     private let tints: [TintKey: CGColor]
     /// The accent selection wash (a drag across day headers).
@@ -232,7 +239,8 @@ struct TimelinePalette {
                 accentText: Theme.accentText.cgColor,
                 outsideText: Theme.readableText(.tertiaryLabelColor, on: surfaces + outside).cgColor,
                 doneText: Theme.readableText(.secondaryLabelColor, on: surfaces
-                    + Theme.doneSurfaces(canvas: NSColor(cgColor: canvas) ?? .white, dark: dark)).cgColor,
+                    + Theme.doneSurfaces(on: surfaces, dark: dark)).cgColor,
+                surfaces: surfaces.map(\.cgColor),
                 tints: tints,
                 selectionWash: accent.copy(alpha: dark ? 0.22 : 0.14) ?? accent)
         }

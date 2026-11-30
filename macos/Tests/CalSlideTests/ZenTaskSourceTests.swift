@@ -235,4 +235,45 @@ final class ZenTaskSourceTests: XCTestCase {
         let seen = await wait(3) { zen.feed?.items.count == 3 }
         XCTAssertTrue(seen)
     }
+
+    // MARK: 0.3.0 leftovers
+
+    func testReloadOnlyWhenTheFeedFileChanged() async throws {
+        try write(feedJSON())
+        let zen = ZenTaskSource(url: feedURL)
+        zen.loadNow()
+        let unchanged = await zen.reloadIfChanged()
+        XCTAssertFalse(unchanged, "same date and size: nothing to read")
+        // Another file in the folder changing (widget.json …) is no reason to read the feed.
+        try "x".write(to: dir.appendingPathComponent("widget.json"), atomically: true, encoding: .utf8)
+        let afterOther = await zen.reloadIfChanged()
+        XCTAssertFalse(afterOther)
+        // The feed itself changing (here: different size) is.
+        try write(feedJSON().replacingOccurrences(of: "Pay rent", with: "Pay the rent"))
+        let afterFeed = await zen.reloadIfChanged()
+        XCTAssertTrue(afterFeed)
+        XCTAssertEqual(zen.feed?.items.first?.title, "Pay the rent")
+    }
+
+    func testFeedChangeSwapsOnlyTheTasksAndSkipsTheBaseSource() async throws {
+        try write(feedJSON())
+        let (combined, base, zen) = makeCombined()
+        let store = CalendarStore(source: combined, indexer: indexer, prefs: prefs)
+        let dec9 = indexer.index(of: indexer.calendar.date(from: DateComponents(year: 2026, month: 12, day: 9))!)
+        store.ensureLoaded(days: dec9...(dec9 + 2))
+        await store.waitForLoads()
+        XCTAssertEqual(store.dayEvents(dec9).timed.map(\.id), ["a", "c"])
+        let fetches = base.requests.count
+        let revision = store.revision
+        try write(feedJSON().replacingOccurrences(of: "Pay rent", with: "Pay the rent"))
+        await zen.reload()  // the feed changed: onChange → the store
+        XCTAssertEqual(base.requests.count, fetches, "EventKit (the base source) was not asked again")
+        XCTAssertGreaterThan(store.revision, revision)
+        XCTAssertEqual(store.dayEvents(dec9).timed.first { $0.id == "a" }?.title, "Pay the rent")
+        // And toggling the setting off drops the tasks the same way.
+        prefs.zentask = false
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(base.requests.count, fetches)
+        XCTAssertEqual(store.dayEvents(dec9).timed, [])
+    }
 }

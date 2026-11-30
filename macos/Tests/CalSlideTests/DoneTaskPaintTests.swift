@@ -16,32 +16,35 @@ final class DoneTaskPaintTests: XCTestCase {
 
     private func ns(_ c: CGColor) -> NSColor { NSColor(cgColor: c)!.usingColorSpace(.sRGB)! }
 
-    func testDoneTitleIsReadableOnItsDimmedFillInLightAndDark() {
+    func testDoneTitleIsReadableOnItsDimmedFillOverEverySurface() {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let p = TimelinePalette.resolve(for: NSAppearance(named: name)!)
             let text = ns(p.doneText)
             let solid = NSColor(srgbRed: text.redComponent, green: text.greenComponent, blue: text.blueComponent, alpha: 1)
-            for (label, color) in colors {
-                let fill = ns(EventPaint(color, emphasis: Theme.doneEmphasis).fill(dark: p.isDark))
-                let shown = AccentChoice.mix(solid, over: fill, alpha: text.alphaComponent)
-                XCTAssertGreaterThanOrEqual(AccentChoice.contrast(shown, fill), AccentChoice.textContrast,
-                                            "\(label) in \(name.rawValue)")
+            XCTAssertGreaterThan(p.surfaces.count, 4, "the canvas, the washes and the highlight tints")
+            for surface in p.surfaces {
+                for (label, color) in colors {
+                    // The translucent fill as it ends up over this surface.
+                    let fill = ns(Theme.over(EventPaint(color, emphasis: Theme.doneEmphasis).fill(dark: p.isDark), surface))
+                    let shown = AccentChoice.mix(solid, over: fill, alpha: text.alphaComponent)
+                    XCTAssertGreaterThanOrEqual(AccentChoice.contrast(shown, fill), AccentChoice.textContrast,
+                                                "\(label) in \(name.rawValue)")
+                }
             }
         }
     }
 
-    func testDimmedFillIsPalerAndOpaque() {
+    func testDimmedFillIsTranslucentSoItTakesTheSurfaceUnderIt() {
         for dark in [false, true] {
             for (label, color) in colors {
                 let normal = EventPaint(color), dimmed = EventPaint(color, emphasis: Theme.doneEmphasis)
-                XCTAssertEqual(dimmed.fill(dark: dark).alpha, 1, label)
+                XCTAssertEqual(normal.fill(dark: dark).alpha, 1, label)
+                XCTAssertLessThan(dimmed.fill(dark: dark).alpha, 1, label)
                 XCTAssertEqual(dimmed.tick(dark: dark).alpha, normal.tick(dark: dark).alpha * Theme.doneEmphasis,
                                accuracy: 1e-9, label)
                 XCTAssertLessThan(dimmed.solid.alpha, normal.solid.alpha, "the edge is lighter too: \(label)")
-                let canvas = ns(TimelinePalette.resolve(for: NSAppearance(named: dark ? .darkAqua : .aqua)!).canvas)
-                let n = AccentChoice.contrast(ns(normal.fill(dark: dark)), canvas)
-                let d = AccentChoice.contrast(ns(dimmed.fill(dark: dark)), canvas)
-                XCTAssertLessThanOrEqual(d, n, "dimmed fill is closer to the canvas: \(label) dark=\(dark)")
+                XCTAssertEqual(dimmed.fill(dark: dark).alpha, Theme.eventFillAlpha(dark: dark) * Theme.doneEmphasis,
+                               accuracy: 1e-9, "a translucent tint: it takes the surface under it, \(label)")
             }
         }
     }

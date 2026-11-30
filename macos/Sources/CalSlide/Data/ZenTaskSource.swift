@@ -21,6 +21,14 @@ final class ZenTaskSource {
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var activation: NSObjectProtocol?
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    /// Modification date and size of the feed file as last read: the folder holds other files (`widget.json` …)
+    /// that change all the time, and only this file's change is worth a reload.
+    @ObservationIgnored private var lastSignature: FileSignature?
+
+    struct FileSignature: Equatable {
+        let modified: Date
+        let size: Int
+    }
     @ObservationIgnored private var retryTask: Task<Void, Never>?
 
     init(url: URL, retryInterval: Duration = .seconds(30)) {
@@ -52,13 +60,31 @@ final class ZenTaskSource {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.watchFolder()
-                self?.scheduleReload(after: 0)
+                self?.scheduleReload(after: 0, onlyIfChanged: true)
             }
         }
     }
 
+    /// The feed file's modification date and size; nil when it isn't there.
+    nonisolated static func signature(of url: URL) -> FileSignature? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = a[.modificationDate] as? Date, let size = a[.size] as? Int else { return nil }
+        return FileSignature(modified: date, size: size)
+    }
+
+    /// Reloads when the feed file's modification date or size differs from the last read (a folder event for
+    /// some other file does nothing). Returns whether it reloaded.
+    @discardableResult
+    func reloadIfChanged() async -> Bool {
+        let now = Self.signature(of: url)
+        guard now != lastSignature else { return false }
+        await reload()
+        return true
+    }
+
     /// Synchronous read (snapshots, tests).
     func loadNow() {
+        lastSignature = Self.signature(of: url)
         let (feed, exists) = Self.read(url)
         apply(feed: feed, exists: exists)
     }
@@ -66,6 +92,7 @@ final class ZenTaskSource {
     /// Reads and decodes off the main actor, then applies the result.
     func reload() async {
         let url = url
+        lastSignature = Self.signature(of: url)
         let (feed, exists) = await Task.detached(priority: .utility) { Self.read(url) }.value
         apply(feed: feed, exists: exists)
     }
@@ -82,12 +109,13 @@ final class ZenTaskSource {
         onChange?()
     }
 
-    private func scheduleReload(after seconds: Double) {
+    /// `onlyIfChanged`: folder events and activations skip the read when the file is as it was.
+    private func scheduleReload(after seconds: Double, onlyIfChanged: Bool = false) {
         reloadTask?.cancel()
         reloadTask = Task { [weak self] in
             if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
             guard !Task.isCancelled else { return }
-            await self?.reload()
+            if onlyIfChanged { await self?.reloadIfChanged() } else { await self?.reload() }
         }
     }
 
@@ -112,7 +140,7 @@ final class ZenTaskSource {
                     self.watcher = nil
                     self.watchFolder()
                 }
-                self.scheduleReload(after: 0.2)
+                self.scheduleReload(after: 0.2, onlyIfChanged: true)
             }
         }
         source.setCancelHandler { close(fd) }

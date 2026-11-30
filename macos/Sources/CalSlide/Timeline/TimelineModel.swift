@@ -128,7 +128,7 @@ final class TimelineModel {
     @ObservationIgnored private var swipeTurned = false
     /// Time of the last phaseless precise scroll event, to find where its gesture ends.
     @ObservationIgnored private var lastPhaselessScroll: TimeInterval?
-    @ObservationIgnored private var gridCache: (grid: MonthGrid, firstWeekday: Int)?
+    @ObservationIgnored private var gridCache: (grid: MonthGrid, firstWeekday: Int, generation: Int)?
     /// The hour range a handle drag started with: y maps through it for the whole drag, so the range
     /// changing under the pointer doesn't feed back into the drag.
     @ObservationIgnored private var hourDragAnchor: (handle: HourHandle, range: HourRange)?
@@ -206,7 +206,7 @@ final class TimelineModel {
     }
 
     /// The span's middle day: the date both views keep.
-    private var middleDay: Int { Int((span.start + span.dayCount / 2).rounded(.down)) }
+    var middleDay: Int { Int((span.start + span.dayCount / 2).rounded(.down)) }
 
     /// The first day of the week in effect (Settings → General), 1 = Sunday … 7 = Saturday. The one
     /// `DayIndexer` keeps the system calendar; the grid and week numbers take this instead.
@@ -216,11 +216,12 @@ final class TimelineModel {
     var monthGrid: MonthGrid {
         let middle = middleDay
         let weekStart = firstWeekday
-        if let cache = gridCache, cache.firstWeekday == weekStart, cache.grid.monthDays.contains(middle) {
+        if let cache = gridCache, cache.firstWeekday == weekStart, cache.generation == indexer.generation,
+           cache.grid.monthDays.contains(middle) {
             return cache.grid
         }
         let grid = MonthGrid.make(containing: middle, indexer: indexer, firstWeekday: weekStart)
-        gridCache = (grid, weekStart)
+        gridCache = (grid, weekStart, indexer.generation)
         return grid
     }
 
@@ -658,6 +659,25 @@ final class TimelineModel {
         slideX = position.map { SpringValue($0.x) }
         slideY = position?.y.map { SpringValue($0) }
         slideProgress = SpringValue(position == nil ? 0 : 1)
+    }
+
+    /// The calendar date the view is centred on and the one the summary shows: read before the indexer changes
+    /// zone, handed back to `calendarChanged` after.
+    func visibleDates() -> (middle: CalendarDate, summary: CalendarDate?) {
+        (CalendarDate(day: middleDay, indexer: indexer), summaryDay.map { CalendarDate(day: $0, indexer: indexer) })
+    }
+
+    /// The indexer switched calendar (time zone or locale): everything holding day indices is rebuilt around
+    /// the dates the view showed, so the visible date stays. Same zoom; open days, slides and selections close.
+    func calendarChanged(keeping dates: (middle: CalendarDate, summary: CalendarDate?)) {
+        resetSlide()
+        selectionAnchor = nil
+        selection = nil
+        gridCache = nil
+        shownMonth = nil
+        span = span.centered(on: dates.middle.dayIndex(indexer: indexer))
+        summaryDay = dates.summary.map { $0.dayIndex(indexer: indexer) }
+        spanChanged()
     }
 
     /// Back to nothing open (switching interaction or view).

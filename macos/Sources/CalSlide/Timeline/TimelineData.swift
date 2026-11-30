@@ -37,6 +37,8 @@ final class TimelineData {
     /// The user's highlights as last read, and the day lookup built from them (rebuilt only when they change).
     private var highlightList: [Highlight] = []
     private var highlightsRevision = -1
+    /// The `DayIndexer.generation` the caches were made under.
+    private var indexerGeneration = 0
     private var highlightIndex = HighlightIndex.empty
     /// Highlight pills' paints by colour (built once per store revision, like the calendars').
     private var highlightPaints: [HighlightColor: EventPaint] = [:]
@@ -215,6 +217,17 @@ final class TimelineData {
     // MARK: Caches
 
     private func refreshIfNeeded() {
+        if indexerGeneration != indexer.generation {
+            // The time zone or locale changed: headers, formatters, week numbers and every day-keyed cache.
+            indexerGeneration = indexer.generation
+            timeFormatter = timeFormat.formatter(calendar: indexer.calendar)
+            weekCalendar = Self.weekCalendar(base: indexer.calendar, firstWeekday: firstWeekday)
+            headers.removeAll()
+            hourLabels = [:]
+            timeWidth = 0
+            revision = -1  // clears the event caches below
+            highlightsRevision = -1  // the highlight lookup is in the old zone's day indices
+        }
         if prefs.highlightsRevision != highlightsRevision {
             highlightsRevision = prefs.highlightsRevision
             highlightList = prefs.highlights

@@ -93,4 +93,12 @@ final class ZenTaskFeedTests: XCTestCase {
         XCTAssertEqual(ZenTaskFeed.defaultURL(dev: true, home: home).path,
                        "/Users/x/Library/Application Support/ZenTask-dev/calendar-feed.json")
     }
+
+    func testTaskURLEncodesTheIdAsOnePathSegment() {
+        XCTAssertEqual(ZenTaskFeed.taskURL("t_abc")?.absoluteString, "zentask://task/t_abc")
+        XCTAssertEqual(ZenTaskFeed.taskURL("a b")?.absoluteString, "zentask://task/a%20b")
+        XCTAssertEqual(ZenTaskFeed.taskURL("a/b?c#d")?.absoluteString, "zentask://task/a%2Fb%3Fc%23d")
+        XCTAssertEqual(ZenTaskFeed.taskURL("tâche")?.absoluteString, "zentask://task/t%C3%A2che")
+        XCTAssertNotNil(ZenTaskFeed.taskURL(""))
+    }
 }

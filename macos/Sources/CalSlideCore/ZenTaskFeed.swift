@@ -70,9 +70,18 @@ public struct ZenTaskFeed: Equatable, Sendable {
             guard overlaps else { return nil }
             return CalEvent(id: i.id, calendarID: Self.calendarID(listId: i.listId), title: i.title, start: start,
                             end: end, isAllDay: i.allDay, location: nil, notes: nil,
-                            url: URL(string: "zentask://task/\(i.taskId)"), attendees: [], externalID: nil,
+                            url: Self.taskURL(i.taskId), attendees: [], externalID: nil,
                             isDone: i.done)
         }
+    }
+
+    /// `zentask://task/<id>` with the id percent-encoded as one path segment (a slash, space, `?` or `#` in an id
+    /// would otherwise split or break the URL).
+    public static func taskURL(_ taskId: String) -> URL? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        guard let encoded = taskId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "zentask://task/\(encoded)")
     }
 
     /// `#RRGGBB` (or without the `#`); nil when it isn't one.

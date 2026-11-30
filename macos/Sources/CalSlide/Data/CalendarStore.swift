@@ -59,6 +59,7 @@ final class CalendarStore {
         bucketsHidden = prefs.hiddenCalendars
         reloadCalendars()
         source.onChange = { [weak self] in self?.sourceChanged() }
+        (source as? CombinedSource)?.onTasksChange = { [weak self] in self?.tasksChanged() }
         observeHidden()
     }
 
@@ -177,6 +178,36 @@ final class CalendarStore {
             self.validateSelection()
             self.revision += 1
         }
+    }
+
+    /// The time zone or locale changed (`DayIndexer.update`): every month was bucketed and fetched in the old
+    /// zone's terms. Drop them all and fetch again what the views asked for.
+    func calendarChanged() {
+        generation += 1
+        months = [:]
+        buckets = [:]
+        loading = []
+        pending = []
+        validateSelection()
+        revision += 1
+        if access == .granted { enqueue(wanted) }
+    }
+
+    /// Only ZenTask's tasks changed (the feed or the setting): swap them in every loaded month, no EventKit
+    /// refetch. The calendar list changes too (the feed's lists).
+    private func tasksChanged() {
+        guard access == .granted, let combined = source as? CombinedSource else {
+            sourceChanged()
+            return
+        }
+        reloadCalendars()
+        for (key, events) in months {
+            let base = events.filter { !$0.calendarID.hasPrefix(ZenTaskFeed.calendarPrefix) }
+            months[key] = base + combined.taskEvents(in: dateRange(of: key))
+        }
+        buckets = [:]
+        validateSelection()
+        revision += 1
     }
 
     private func track(_ work: @escaping @MainActor () async -> Void) {

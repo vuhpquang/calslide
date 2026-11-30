@@ -9,6 +9,7 @@ final class AppEnvironment {
     static let shared: AppEnvironment = {
         let env = AppEnvironment(source: DataSourceChoice.make(now: Date()), defaults: CalSlideDefaults.store)
         env.followReduceMotion()
+        env.followSystemCalendar()
         env.zenTask?.start()
         env.spanAutosave = SpanAutosave(model: env.timeline) { [weak prefs = env.prefs] in prefs?.span = $0 }
         return env
@@ -41,6 +42,27 @@ final class AppEnvironment {
         NSApp.appearance = withObservationTracking({ prefs.appearance.nsAppearance }, onChange: { [weak self] in
             Task { @MainActor in self?.followAppearance() }
         })
+    }
+
+    /// A new time zone or locale applies without a restart: the one `DayIndexer` switches calendar (everything
+    /// holding it follows), the store refetches, the timeline keeps the date it showed.
+    private func followSystemCalendar() {
+        for name in [Notification.Name.NSSystemTimeZoneDidChange, NSLocale.currentLocaleDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    NSTimeZone.resetSystemTimeZone()
+                    self?.useCalendar(.current)
+                }
+            }
+        }
+    }
+
+    /// Switches to `calendar` (the system's new time zone or locale), keeping the visible date.
+    func useCalendar(_ calendar: Calendar) {
+        let dates = timeline.visibleDates()
+        indexer.update(calendar: calendar)
+        store.calendarChanged()
+        timeline.calendarChanged(keeping: dates)
     }
 
     /// Reduce Motion can change while the app runs; the slide follows it.

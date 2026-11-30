@@ -18,6 +18,7 @@ final class OverviewBand: NSView {
     private var allDay: [CGColor?] = []
     /// The user's highlights as last drawn and the lookup built from them.
     private var highlightsRevision = -1
+    private var indexerGeneration = 0
     /// The nine highlight colours as the band draws them (mark and wash), per appearance.
     private var bandColors: (dark: Bool, colors: [HighlightColor: (mark: CGColor, wash: CGColor)])?
     private var highlightIndex = HighlightIndex.empty
@@ -126,8 +127,10 @@ final class OverviewBand: NSView {
         let maxBar = barsBottom - barsTop - Theme.Overview.allDayMarkBottom
 
         // Highlighted days: a wash behind the bars with a solid cap, in the highlight's colour.
-        if model.prefs.highlightsRevision != highlightsRevision {
+        if model.prefs.highlightsRevision != highlightsRevision || indexerGeneration != model.indexer.generation {
             highlightsRevision = model.prefs.highlightsRevision
+            indexerGeneration = model.indexer.generation
+            cacheKey = nil
             highlightIndex = HighlightIndex(model.prefs.highlights, indexer: model.indexer)
         }
         if !highlightIndex.isEmpty {

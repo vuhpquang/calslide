@@ -11,12 +11,15 @@ final class CombinedSource: EventSource {
     let zentask: ZenTaskSource
     private weak var prefs: Prefs?
     var onChange: (@MainActor () -> Void)?
+    /// The ZenTask part changed (the feed, or the setting): the store can swap just those events instead of
+    /// refetching every month from EventKit. Without a handler, `onChange` is called as for any change.
+    var onTasksChange: (@MainActor () -> Void)?
 
     init(base: EventSource, zentask: ZenTaskSource) {
         self.base = base
         self.zentask = zentask
         base.onChange = { [weak self] in self?.onChange?() }
-        zentask.onChange = { [weak self] in self?.onChange?() }
+        zentask.onChange = { [weak self] in self?.tasksChanged() }
     }
 
     /// Takes the setting from `prefs` and reports a change whenever it flips.
@@ -30,11 +33,18 @@ final class CombinedSource: EventSource {
             _ = prefs?.zentask
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                self?.onChange?()
+                self?.tasksChanged()
                 self?.followToggle()
             }
         }
     }
+
+    private func tasksChanged() {
+        if let onTasksChange { onTasksChange() } else { onChange?() }
+    }
+
+    /// The ZenTask events overlapping `range` (none while the setting is off).
+    func taskEvents(in range: Range<Date>) -> [CalEvent] { feed?.events(in: range) ?? [] }
 
     /// ZenTask's part: nothing while the setting is off.
     private var feed: ZenTaskFeed? { prefs?.zentask == false ? nil : zentask.feed }
