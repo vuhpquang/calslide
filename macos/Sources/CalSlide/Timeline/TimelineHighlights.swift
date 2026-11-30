@@ -60,12 +60,13 @@ extension TimelineCanvas {
     /// opens that day's summary. Always true: the gesture is handled.
     func finishHeaderSelection() -> Bool {
         selecting = false
-        if let range = model.endSelection(), range.count == 1 {
+        let range = model.endSelection()
+        if let range, range.count == 1 {
             model.clearSelection()
             model.showDaySummary(day: range.lowerBound)
             return true
         }
-        if let range = model.endSelection(), range.count > 1 {
+        if let range, range.count > 1 {
             openEditor(for: Highlight(label: "", color: .blue, start: CalendarDate(day: range.lowerBound, indexer: model.indexer),
                                       end: CalendarDate(day: range.upperBound, indexer: model.indexer)),
                        isNew: true, selecting: range)
@@ -81,15 +82,16 @@ extension TimelineCanvas {
     func openEditor(for highlight: Highlight, isNew: Bool, selecting range: ClosedRange<Int>) {
         guard window != nil else { return }
         model.closeCards()
-        model.beginSelection(day: range.lowerBound)
-        model.extendSelection(to: range.upperBound)
-        _ = model.endSelection()
+        model.setSelection(range)
         let prefs = self.prefs
         highlightEditor.show(highlight, isNew: isNew, indexer: model.indexer, relativeTo: anchorRect(for: range), of: self,
                              onSave: { saved in
                                  if isNew { prefs.addHighlight(saved) } else { prefs.updateHighlight(saved) }
                              },
-                             onClose: { [weak self] in self?.model.clearSelection() })
+                             onClose: { [weak self] in
+                                 // Only the selection this editor showed: a drag begun since is someone else's.
+                                 if self?.model.selection == range { self?.model.clearSelection() }
+                             })
     }
 
     /// View → Highlight Day…: the editor for the open or hovered day (today without either).

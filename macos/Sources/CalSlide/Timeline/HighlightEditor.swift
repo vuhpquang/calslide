@@ -60,6 +60,12 @@ struct HighlightEditorView: View {
                 dateField("From", date: $draft.start)
                 dateField("To", date: $draft.end)
             }
+            if let note = rangeNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("Cancel", role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)
@@ -71,6 +77,7 @@ struct HighlightEditorView: View {
         }
         .padding(Theme.Space.l)
         .frame(width: Theme.Size.highlightEditor)
+        .tint(Color(nsColor: Theme.accent))  // the popover is its own window: it doesn't inherit the main window's tint
         .onAppear { labelFocused = true }
     }
 
@@ -85,6 +92,18 @@ struct HighlightEditorView: View {
                 .environment(\.calendar, indexer.calendar)
                 .environment(\.timeZone, indexer.calendar.timeZone)
         }
+    }
+
+    /// What Save will change in the dates, said before it does.
+    private var rangeNote: String? {
+        let style = Date.FormatStyle(calendar: indexer.calendar, timeZone: indexer.calendar.timeZone)
+            .day().month(.abbreviated).year()
+        if draft.end < draft.start { return String(localized: "To is before From: Save swaps the two dates.") }
+        if draft.dayCount > Highlight.maxDays {
+            let last = draft.start.adding(days: Highlight.maxDays - 1).date(indexer: indexer).formatted(style)
+            return String(localized: "A highlight lasts at most \(Highlight.maxDays) days: Save ends it on \(last).")
+        }
+        return nil
     }
 
     private func save() { onSave(draft.sanitized()) }

@@ -449,24 +449,34 @@ final class TimelineModel {
 
     // MARK: Day selection and the day summary hook
 
-    /// A drag across day headers starts on `day`.
+    /// A drag across day headers starts on `day`. Nothing is shown until the pointer reaches a second day, so
+    /// a plain click on a date doesn't flash a selection.
     func beginSelection(day: Int) {
         selectionAnchor = day
-        selection = day...day
+        if selection != nil { selection = nil }
     }
 
-    /// The drag reached `day`: the selection is the days between it and where the drag began.
+    /// The drag reached `day`: the selection is the days between it and where the drag began (shown once it
+    /// has more than one day).
     func extendSelection(to day: Int) {
         guard let anchor = selectionAnchor else { return }
         let range = min(anchor, day)...max(anchor, day)
-        if selection != range { selection = range }
+        let shown: ClosedRange<Int>? = range.count > 1 ? range : nil
+        if selection != shown { selection = shown }
     }
 
-    /// The drag ended. Returns the selected days (the selection itself stays shown until `clearSelection`).
+    /// The drag ended: the days it covered (just the start day for a click). The selection, if there is one,
+    /// stays shown until `clearSelection`.
     @discardableResult
     func endSelection() -> ClosedRange<Int>? {
+        defer { selectionAnchor = nil }
+        return selection ?? selectionAnchor.map { $0...$0 }
+    }
+
+    /// Shows `range` as selected (the editor opened on it, from the menu).
+    func setSelection(_ range: ClosedRange<Int>) {
         selectionAnchor = nil
-        return selection
+        if selection != range { selection = range }
     }
 
     func clearSelection() {

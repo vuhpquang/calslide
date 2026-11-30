@@ -69,6 +69,7 @@ extension TimelineRenderer {
         defer { ctx.restoreGState() }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         hourArea = nil
+        pillRegions = []
 
         ctx.setFillColor(p.canvas)
         ctx.fill(CGRect(origin: .zero, size: size))

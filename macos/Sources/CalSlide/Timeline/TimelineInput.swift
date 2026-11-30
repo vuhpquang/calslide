@@ -146,9 +146,10 @@ extension TimelineCanvas {
 
     private func updateCursor(at p: CGPoint) {
         let handle = hourHandle(at: p)
-        let tip = handle.map {
+        var tip = handle.map {
             $0 == .start ? String(localized: "Drag to change the first hour") : String(localized: "Drag to change the last hour")
         }
+        if tip == nil { tip = renderer.pillRegions.last(where: { $0.rect.contains(p) })?.label }
         if toolTip != tip { toolTip = tip }
         if handle != nil {
             NSCursor.resizeUpDown.set()

@@ -615,7 +615,7 @@ final class TimelineModelTests: XCTestCase {
         let model = evenModel()
         XCTAssertNil(model.selection)
         model.beginSelection(day: 9010)
-        XCTAssertEqual(model.selection, 9010...9010)
+        XCTAssertNil(model.selection, "a click on a date shows no selection")
         model.extendSelection(to: 9013)
         XCTAssertEqual(model.selection, 9010...9013)
         model.extendSelection(to: 9007)
@@ -695,5 +695,32 @@ final class TimelineModelTests: XCTestCase {
         XCTAssertEqual(TimelineKey.from(key(49, " ")), .summary)
         XCTAssertEqual(TimelineKey.from(key(36, "\r")), .summary)
         XCTAssertEqual(TimelineKey.from(key(76, "\u{3}")), .summary)
+    }
+
+    func testClickOnADateEndsAsASingleDayAndSetSelectionShowsARange() {
+        let model = evenModel()
+        model.beginSelection(day: 9004)
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(model.endSelection(), 9004...9004)
+        model.setSelection(9005...9006)
+        XCTAssertEqual(model.selection, 9005...9006)
+        model.beginSelection(day: 9010)  // a new drag drops the old selection until it spans two days
+        XCTAssertNil(model.selection)
+    }
+
+    func testThreeOverlappingLabelledHighlightsKeepARowForEvents() {
+        let model = evenModel()
+        func h(_ label: String) -> Highlight {
+            Highlight(label: label, color: .blue, start: CalendarDate(day: 9005, indexer: indexer),
+                      end: CalendarDate(day: 9008, indexer: indexer))
+        }
+        for label in ["a", "b", "c", "d"] { prefs.addHighlight(h(label)) }
+        let data = TimelineData(model: model, store: model.calendars, prefs: prefs)
+        let frame = data.frame(size: CGSize(width: 1000, height: 600), text: TextCache())
+        XCTAssertEqual(frame.allDayRows, TimelineData.maxPillRows, "two pill rows, no more")
+        let pills = frame.allDay.filter(\.isHighlight)
+        XCTAssertEqual(pills.filter { $0.id != "highlights-more" }.count, 2)
+        XCTAssertEqual(pills.first { $0.id == "highlights-more" }?.title, "+2")
+        XCTAssertLessThan(frame.allDayRows, Theme.Size.allDayMaxRows, "room left for an event row")
     }
 }

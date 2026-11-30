@@ -151,7 +151,9 @@ enum Snapshot {
         let sample = fixtureHighlights(today: env.timeline.today, env)[1]
         for (name, highlight, isNew) in [("highlight-editor", sample, false),
                                          ("highlight-editor-new", Highlight(label: "", color: .blue,
-                                                                            start: sample.start, end: sample.start), true)] {
+                                                                            start: sample.start, end: sample.start), true),
+                                         ("highlight-editor-note", Highlight(label: "Backwards", color: .orange,
+                                                                             start: sample.end, end: sample.start), false)] {
             let editor = HighlightEditorView(highlight: highlight, isNew: isNew, indexer: env.indexer,
                                              onSave: { _ in }, onCancel: {})
             renderHosted(dir, name, size: nil, editor)

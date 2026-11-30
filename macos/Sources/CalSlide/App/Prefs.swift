@@ -195,8 +195,14 @@ final class Prefs {
     /// The user's highlighted days, in creation order (the last one covering a day gives its tint). CalSlide's
     /// own data: never written to a calendar.
     private(set) var highlights: [Highlight] {
-        didSet { defaults.set(Highlights.encode(highlights), forKey: Key.highlights) }
+        didSet {
+            defaults.set(Highlights.encode(highlights), forKey: Key.highlights)
+            highlightsRevision &+= 1
+        }
     }
+
+    /// Bumps with every change of `highlights`: caches compare this instead of the whole list.
+    @ObservationIgnored private(set) var highlightsRevision = 0
 
     /// Adds `highlight` (sanitized) at the end.
     func addHighlight(_ highlight: Highlight) {

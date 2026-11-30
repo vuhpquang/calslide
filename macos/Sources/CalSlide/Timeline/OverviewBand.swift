@@ -17,7 +17,9 @@ final class OverviewBand: NSView {
     private var busy: [Double] = []
     private var allDay: [CGColor?] = []
     /// The user's highlights as last drawn and the lookup built from them.
-    private var highlightList: [Highlight] = []
+    private var highlightsRevision = -1
+    /// The nine highlight colours as the band draws them (mark and wash), per appearance.
+    private var bandColors: (dark: Bool, colors: [HighlightColor: (mark: CGColor, wash: CGColor)])?
     private var highlightIndex = HighlightIndex.empty
     /// The year a drag started in, so the band doesn't switch years under the pointer.
     private var dragYear: Int?
@@ -124,19 +126,26 @@ final class OverviewBand: NSView {
         let maxBar = barsBottom - barsTop - Theme.Overview.allDayMarkBottom
 
         // Highlighted days: a wash behind the bars with a solid cap, in the highlight's colour.
-        if model.prefs.highlights != highlightList {
-            highlightList = model.prefs.highlights
-            highlightIndex = HighlightIndex(highlightList, indexer: model.indexer)
+        if model.prefs.highlightsRevision != highlightsRevision {
+            highlightsRevision = model.prefs.highlightsRevision
+            highlightIndex = HighlightIndex(model.prefs.highlights, indexer: model.indexer)
         }
         if !highlightIndex.isEmpty {
+            if bandColors?.dark != p.isDark {
+                var map: [HighlightColor: (mark: CGColor, wash: CGColor)] = [:]
+                for color in HighlightColor.allCases {
+                    let mark = Theme.highlightColor(color, dark: p.isDark).cgColor
+                    map[color] = (mark, Theme.over(mark.copy(alpha: Theme.highlightBandAlpha(dark: p.isDark)) ?? mark, p.canvas))
+                }
+                bandColors = (p.isDark, map)
+            }
             let top = barsTop, height = barsBottom - barsTop + Theme.Overview.allDayMarkBottom
             for i in 0..<n {
-                guard let color = highlightIndex.tint(on: first + i) else { continue }
-                let mark = Theme.highlightColor(color, dark: p.isDark).cgColor
+                guard let color = highlightIndex.tint(on: first + i), let paint = bandColors?.colors[color] else { continue }
                 let x = inset + CGFloat(i) * k, width = max(k, Theme.Overview.minBarWidth)
-                ctx.setFillColor(Theme.over(mark.copy(alpha: Theme.highlightBandAlpha(dark: p.isDark)) ?? mark, p.canvas))
+                ctx.setFillColor(paint.wash)
                 ctx.fill(CGRect(x: x, y: top, width: width, height: height))
-                ctx.setFillColor(mark)
+                ctx.setFillColor(paint.mark)
                 ctx.fill(CGRect(x: x, y: top, width: width, height: Theme.Overview.highlightCap))
             }
         }

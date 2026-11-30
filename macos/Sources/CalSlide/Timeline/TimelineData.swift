@@ -36,6 +36,7 @@ final class TimelineData {
     private(set) var timeWidth: CGFloat = 0
     /// The user's highlights as last read, and the day lookup built from them (rebuilt only when they change).
     private var highlightList: [Highlight] = []
+    private var highlightsRevision = -1
     private var highlightIndex = HighlightIndex.empty
     /// Highlight pills' paints by colour (built once per store revision, like the calendars').
     private var highlightPaints: [HighlightColor: EventPaint] = [:]
@@ -214,7 +215,8 @@ final class TimelineData {
     // MARK: Caches
 
     private func refreshIfNeeded() {
-        if prefs.highlights != highlightList {
+        if prefs.highlightsRevision != highlightsRevision {
+            highlightsRevision = prefs.highlightsRevision
             highlightList = prefs.highlights
             highlightIndex = HighlightIndex(highlightList, indexer: indexer)
             allDayKey = nil
@@ -342,11 +344,23 @@ final class TimelineData {
                               lastDay: b.lastDay, row: b.row, isDone: e.isDone)
         }
         // Highlight pills sit above the events' rows.
-        let pills = Highlights.bars(highlightList, visible: visible, indexer: indexer)
+        let allPills = Highlights.bars(highlightList, visible: visible, indexer: indexer)
+        // At most two rows of pills, so the events always keep a row; what doesn't fit is counted in a "+N" chip.
+        let pills = allPills.filter { $0.row < Self.maxPillRows }
+        let hidden = allPills.count - pills.count
         let pillRows = (pills.map(\.row).max() ?? -1) + 1
-        let pillItems = pills.map { b in
+        var pillItems = pills.map { b in
             AllDayItem(id: b.highlight.id.uuidString, title: b.highlight.label, paint: highlightPaint(b.highlight.color),
                        firstDay: b.firstDay, lastDay: b.lastDay, row: b.row, isHighlight: true)
+        }
+        if hidden > 0 {
+            // In the free column of the last pill row, if there is one.
+            let row = pillRows - 1
+            let covered = pills.filter { $0.row == row }.flatMap { $0.firstDay...$0.lastDay }
+            if let day = visible.first(where: { !covered.contains($0) }) {
+                pillItems.append(AllDayItem(id: "highlights-more", title: "+\(hidden)", paint: highlightPaint(.gray),
+                                            firstDay: day, lastDay: day, row: row, isHighlight: true))
+            }
         }
         let shifted = items.map { i in
             AllDayItem(id: i.id, title: i.title, paint: i.paint, firstDay: i.firstDay, lastDay: i.lastDay,
@@ -355,6 +369,9 @@ final class TimelineData {
         let rows = (bars.map(\.row).max() ?? -1) + 1 + pillRows
         return (pillItems + shifted, rows)
     }
+
+    /// Rows of highlight pills above the events' all-day rows.
+    static let maxPillRows = 2
 
     private func highlightPaint(_ color: HighlightColor) -> EventPaint {
         if let hit = highlightPaints[color] { return hit }

@@ -349,6 +349,8 @@ final class TimelineRenderer {
     let text = TextCache()
     /// Where the last frame drew the hour range (nil without time slots, or in Tiles without an open tile).
     var hourArea: HourArea?
+    /// Where the last frame drew highlight pills, for their tooltips (the label can be cut off or not fit).
+    var pillRegions: [(rect: CGRect, label: String)] = []
     /// Set while drawing a Tiles day outside the month (fills faded): every text uses this colour, opaque.
     var outsideText: CGColor?
 
@@ -360,6 +362,7 @@ final class TimelineRenderer {
         defer { ctx.restoreGState() }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         hourArea = nil
+        pillRegions = []
 
         ctx.setFillColor(p.canvas)
         ctx.fill(CGRect(origin: .zero, size: size))
@@ -945,7 +948,11 @@ final class TimelineRenderer {
                 maxWidth: w - textInset - Theme.Row.allDayTextInset, bar.isDone ? p.doneText : p.label, ctx,
                 strike: bar.isDone)
         }
-        if !bar.isHighlight { hits.append(HitRegion(rect: rect, eventID: bar.id)) }
+        if bar.isHighlight {
+            pillRegions.append((rect, bar.id == "highlights-more" ? String(localized: "More highlights") : bar.title))
+        } else {
+            hits.append(HitRegion(rect: rect, eventID: bar.id))
+        }
     }
 
     func fillEvent(_ rect: CGRect, paint: EventPaint, dark: Bool, _ ctx: CGContext) {

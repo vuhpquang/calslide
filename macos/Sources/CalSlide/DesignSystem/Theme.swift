@@ -83,7 +83,7 @@ enum Theme {
     static let ribbonBlockAlpha: CGFloat = 0.8
 
     /// A highlighted day's tint: the colour at this alpha over the day's surface (pre-composited, opaque).
-    static func highlightTintAlpha(dark: Bool) -> CGFloat { dark ? 0.16 : 0.10 }
+    static func highlightTintAlpha(dark: Bool) -> CGFloat { dark ? 0.12 : 0.08 }
     /// The wash behind a highlighted day's bar in the year band.
     static func highlightBandAlpha(dark: Bool) -> CGFloat { dark ? 0.30 : 0.22 }
 
