@@ -221,3 +221,47 @@ final class DaySummaryTests: XCTestCase {
         XCTAssertEqual(make([c], ix: ix, day: d).busyMinutes, 60)
     }
 }
+
+extension DaySummaryTests {
+    func testNoGapsWhenNothingOpenOverlapsWorkHours() {
+        // A lone 07:00–08:00 call, and a done task at 10:00: no "Free" rows; the free line carries it.
+        let call = ev("call", date(2026, 12, 9, 7, 0), date(2026, 12, 9, 8, 0))
+        let done = ev("t", cal: "zentask:inbox", date(2026, 12, 9, 10, 0), date(2026, 12, 9, 11, 0), done: true)
+        let s = make([call, done])
+        XCTAssertTrue(frees(s).isEmpty)
+        XCTAssertEqual(s.timed.count, 2)
+        XCTAssertEqual(s.freeWorkMinutes, 540)
+    }
+
+    func testWorkEndAtMidnightAndStartAtZero() {
+        let wt = WorkingTime(days: [4], start: 0, end: 1440)
+        let s = make([ev("a", date(2026, 12, 9, 10, 0), date(2026, 12, 9, 11, 0))], wt: wt)
+        XCTAssertEqual(s.freeWorkMinutes, 1440 - 60)
+        XCTAssertEqual(frees(s), [date(2026, 12, 9, 0, 0)..<date(2026, 12, 9, 10, 0),
+                                  date(2026, 12, 9, 11, 0)..<indexer.startOfDay(day + 1)])
+    }
+
+    func testWorkEndAtMidnightOnDSTLongAndShortDays() {
+        let ix = makeIndexer("America/Santiago")
+        let wt = WorkingTime(days: Set(1...7), start: 0, end: 1440)
+        let short = ix.index(of: date(2026, 9, 6, 12, 0, ix: ix))  // 23 h, midnight does not exist
+        XCTAssertEqual(make([], wt: wt, ix: ix, day: short).freeWorkMinutes, 23 * 60)
+        let long = ix.index(of: date(2026, 4, 5, 12, 0, ix: ix))   // 25 h on the fall-back day
+        let hours = ix.dayRange(long).upperBound.timeIntervalSince(ix.dayRange(long).lowerBound) / 3600
+        XCTAssertEqual(make([], wt: wt, ix: ix, day: long).freeWorkMinutes, Int(hours * 60))
+    }
+
+    func testGapOfThirtyShowsAndTwentyNineDoesNot() {
+        let s30 = make([ev("a", date(2026, 12, 9, 9, 0), date(2026, 12, 9, 10, 0)),
+                        ev("b", date(2026, 12, 9, 10, 30), date(2026, 12, 9, 18, 0))])
+        XCTAssertEqual(frees(s30), [date(2026, 12, 9, 10, 0)..<date(2026, 12, 9, 10, 30)])
+        let s29 = make([ev("a", date(2026, 12, 9, 9, 0), date(2026, 12, 9, 10, 0)),
+                        ev("b", date(2026, 12, 9, 10, 29), date(2026, 12, 9, 18, 0))])
+        XCTAssertTrue(frees(s29).isEmpty)
+        // 29 min 31 s must not round up to a shown gap.
+        let a = date(2026, 12, 9, 10, 0).addingTimeInterval(29 * 60 + 31)
+        let s2931 = make([ev("a", date(2026, 12, 9, 9, 0), date(2026, 12, 9, 10, 0)),
+                          ev("b", a.addingTimeInterval(0), date(2026, 12, 9, 18, 0))])
+        XCTAssertTrue(frees(s2931).isEmpty)
+    }
+}

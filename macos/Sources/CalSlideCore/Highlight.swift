@@ -15,7 +15,8 @@ public struct CalendarDate: Hashable, Comparable, Sendable, Codable {
 
     /// nil when the numbers aren't a real date.
     public init?(year: Int, month: Int, day: Int) {
-        guard let d = Self.utc.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) else { return nil }
+        guard (1...9999).contains(year),
+              let d = Self.utc.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) else { return nil }
         let c = Self.utc.dateComponents([.year, .month, .day], from: d)
         guard c.year == year, c.month == month, c.day == day else { return nil }
         self.year = year
@@ -45,11 +46,12 @@ public struct CalendarDate: Hashable, Comparable, Sendable, Codable {
         (a.year, a.month, a.day) < (b.year, b.month, b.day)
     }
 
+    /// Clamped to years 1…9999.
     public func adding(days n: Int) -> CalendarDate {
         let d = Self.utc.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
-        let r = Self.utc.date(byAdding: .day, value: n, to: d)!
+        guard let r = Self.utc.date(byAdding: .day, value: n, to: d) else { return self }
         let c = Self.utc.dateComponents([.year, .month, .day], from: r)
-        return CalendarDate(year: c.year!, month: c.month!, day: c.day!)!
+        return CalendarDate(year: c.year ?? year, month: c.month ?? month, day: c.day ?? day) ?? self
     }
 
     /// Whole days from self to `other` (negative when `other` is earlier).
@@ -67,9 +69,22 @@ public struct CalendarDate: Hashable, Comparable, Sendable, Codable {
     }
 
     private static func gregorian(_ indexer: DayIndexer) -> Calendar {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = indexer.calendar.timeZone
-        return c
+        zoneCalendars.get(indexer.calendar.timeZone)
+    }
+
+    /// One Gregorian calendar per time zone (building a Calendar per call was the hot spot).
+    private static let zoneCalendars = ZoneCalendars()
+    private final class ZoneCalendars: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cache: [String: Calendar] = [:]
+        func get(_ tz: TimeZone) -> Calendar {
+            lock.lock(); defer { lock.unlock() }
+            if let c = cache[tz.identifier] { return c }
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = tz
+            cache[tz.identifier] = c
+            return c
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -139,8 +154,14 @@ public struct Highlight: Codable, Identifiable, Hashable, Sendable {
         return h
     }
 
+    /// The covered day indices. Compute once per layout pass, not per day.
+    public func dayRange(indexer: DayIndexer) -> ClosedRange<Int> {
+        let a = start.dayIndex(indexer: indexer), b = end.dayIndex(indexer: indexer)
+        return a...max(a, b)
+    }
+
     public func covers(day: Int, indexer: DayIndexer) -> Bool {
-        day >= start.dayIndex(indexer: indexer) && day <= end.dayIndex(indexer: indexer)
+        dayRange(indexer: indexer).contains(day)
     }
 }
 
@@ -153,9 +174,10 @@ public enum Highlights {
     public static func sanitized(_ highlights: [Highlight]) -> [Highlight] { highlights.map { $0.sanitized() } }
 
     /// Reads a stored JSON array, skipping entries that can't be read; anything unreadable gives `[]`.
+    /// The result is sanitized (reversed ranges swapped, long ones cut).
     public static func decode(_ data: Data) -> [Highlight] {
         guard let items = try? JSONDecoder().decode([Lossy].self, from: data) else { return [] }
-        return items.compactMap(\.value)
+        return items.compactMap(\.value).map { $0.sanitized() }
     }
 
     public static func encode(_ highlights: [Highlight]) -> Data {
@@ -166,4 +188,25 @@ public enum Highlights {
         let value: Highlight?
         init(from decoder: Decoder) throws { value = try? Highlight(from: decoder) }
     }
+}
+
+/// Day → highlights lookup, built once per (highlights, indexer) so renderers and the year band never convert
+/// dates per frame. Highlights keep their stored order (creation order): the last one wins the tint.
+public struct HighlightIndex: Sendable {
+    private let byDay: [Int: [Highlight]]
+    public let isEmpty: Bool
+
+    public init(_ highlights: [Highlight], indexer: DayIndexer) {
+        var map: [Int: [Highlight]] = [:]
+        for h in highlights {
+            for d in h.sanitized().dayRange(indexer: indexer) { map[d, default: []].append(h) }
+        }
+        byDay = map
+        isEmpty = highlights.isEmpty
+    }
+
+    public static let empty = HighlightIndex([], indexer: DayIndexer(calendar: .current))
+
+    public func highlights(on day: Int) -> [Highlight] { byDay[day] ?? [] }
+    public func tint(on day: Int) -> HighlightColor? { byDay[day]?.last?.color }
 }

@@ -117,9 +117,11 @@ public struct DaySummary: Sendable {
             }
             if window.upperBound > cursor { gaps.append(cursor..<window.upperBound) }
             freeWork = max(0, minutes(window.upperBound.timeIntervalSince(window.lowerBound) - busyInside))
-            // A day with nothing timed on it has one meaningless "free all day" entry: leave it to the free line.
-            if !timedItems.isEmpty {
-                for g in gaps where minutes(g.upperBound.timeIntervalSince(g.lowerBound)) >= minGapMinutes {
+            // Gaps show only when an open timed item really overlaps working hours; otherwise the free-time
+            // line says it (an empty day, a lone 07:00 call, a done task).
+            let busyInWork = merged.contains { $0.lowerBound < window.upperBound && $0.upperBound > window.lowerBound }
+            if busyInWork {
+                for g in gaps where g.upperBound.timeIntervalSince(g.lowerBound) >= TimeInterval(minGapMinutes * 60) {
                     entries.append(.free(g))
                 }
             }

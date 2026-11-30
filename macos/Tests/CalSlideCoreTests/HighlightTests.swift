@@ -131,3 +131,34 @@ final class HighlightTests: XCTestCase {
         XCTAssertEqual(out[0].start, cd("2026-12-01"))
     }
 }
+
+extension HighlightTests {
+    func testYearsAreCapped() {
+        XCTAssertNil(CalendarDate(year: 12345, month: 1, day: 1))
+        XCTAssertNil(CalendarDate(year: 0, month: 1, day: 1))
+        XCTAssertNil(CalendarDate(string: "12345-01-01"))
+        XCTAssertEqual(cd("9999-12-31").adding(days: 5), cd("9999-12-31"))
+    }
+
+    func testDecodeSanitizes() {
+        let json = #"[{"id":"\#(UUID().uuidString)","label":" a ","color":"red","start":"2026-12-10","end":"2026-12-01"},{"id":"\#(UUID().uuidString)","label":"long","color":"red","start":"2020-01-01","end":"2026-01-01"}]"#
+        let list = Highlights.decode(Data(json.utf8))
+        XCTAssertEqual(list[0].label, "a")
+        XCTAssertEqual(list[0].start, cd("2026-12-01"))
+        XCTAssertEqual(list[1].dayCount, 366)
+    }
+
+    func testDayRangeAndIndex() {
+        let ix = makeIndexer("Europe/London")
+        let a = Highlight(label: "a", color: .red, start: cd("2026-10-24"), end: cd("2026-10-26"))
+        let b = Highlight(label: "b", color: .blue, start: cd("2026-10-26"), end: cd("2026-10-27"))
+        let r = a.dayRange(indexer: ix)
+        XCTAssertEqual(r.count, 3)
+        let index = HighlightIndex([a, b], indexer: ix)
+        XCTAssertEqual(index.highlights(on: r.upperBound).map(\.label), ["a", "b"])
+        XCTAssertEqual(index.tint(on: r.upperBound), .blue)
+        XCTAssertEqual(index.tint(on: r.lowerBound), .red)
+        XCTAssertNil(index.tint(on: r.lowerBound - 1))
+        XCTAssertTrue(index.highlights(on: r.lowerBound - 1).isEmpty)
+    }
+}
