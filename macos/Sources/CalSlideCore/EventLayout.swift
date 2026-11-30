@@ -119,7 +119,12 @@ public enum EventLayout {
         return result
     }
 
-    public static func timedFrames(_ day: DayEvents, hours: ClosedRange<Int>, indexer: DayIndexer) -> [TimedFrame] {
+    /// Time-slot frames for `day`. `minSpan` (a fraction of the hour range, default 0) is the shortest height a
+    /// block is *drawn* at: lanes and clusters are assigned on `max(end, start + minSpan)`, so items shorter
+    /// than the drawn minimum that sit close together get separate lanes instead of painting over each other.
+    /// `top` / `bottom` stay the real extent.
+    public static func timedFrames(_ day: DayEvents, hours: ClosedRange<Int>, indexer: DayIndexer,
+                                   minSpan: Double = 0) -> [TimedFrame] {
         let full = day.range ?? indexer.dayRange(day.day)
         let cal = indexer.calendar
         func boundary(_ hour: Int) -> Date {
@@ -132,7 +137,7 @@ public enum EventLayout {
         let span = rangeEnd.timeIntervalSince(rangeStart)
         guard span > 0 else { return [] }
 
-        struct Visible { let id: String; let start: Double; let end: Double }
+        struct Visible { let id: String; let start: Double; let end: Double; let laneEnd: Double }
         var visible: [Visible] = []
         for i in day.timed.indices {  // already sorted: start asc, longer first
             let eStart = day.timed[i].start, eEnd = day.timed[i].end
@@ -140,7 +145,8 @@ public enum EventLayout {
             let en = max(eEnd, eStart).timeIntervalSince(rangeStart) / span
             if s >= 1 { continue }                                   // wholly after the range
             if eEnd > eStart ? en <= 0 : s < 0 { continue }        // wholly before it
-            visible.append(Visible(id: day.timed[i].id, start: min(max(s, 0), 1), end: min(max(en, 0), 1)))
+            let top = min(max(s, 0), 1), bottom = min(max(en, 0), 1)
+            visible.append(Visible(id: day.timed[i].id, start: top, end: bottom, laneEnd: max(bottom, top + minSpan)))
         }
 
         var frames: [TimedFrame] = []
@@ -168,13 +174,13 @@ public enum EventLayout {
                 clusterEnd = -Double.infinity
             }
             if let free = laneEnds.firstIndex(where: { $0 <= v.start }) {
-                laneEnds[free] = v.end
+                laneEnds[free] = v.laneEnd
                 lanes.append(free)
             } else {
-                laneEnds.append(v.end)
+                laneEnds.append(v.laneEnd)
                 lanes.append(laneEnds.count - 1)
             }
-            clusterEnd = max(clusterEnd, v.end)
+            clusterEnd = max(clusterEnd, v.laneEnd)
         }
         flushCluster(upTo: visible.count)
         return frames

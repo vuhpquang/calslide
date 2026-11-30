@@ -16,14 +16,16 @@ struct EventPaint: @unchecked Sendable {
 
     /// The fill is the tint composited over the canvas into one opaque colour, so an event keeps its hue on
     /// today's background and the weekend wash (a translucent fill blended with the teal wash turned muddy).
+    /// `emphasis` (default 1) scales the fill, tick and stripe strength: `Theme.doneEmphasis` for a done task,
+    /// pre-composited like the rest, so a dimmed fill is opaque too.
     @MainActor
-    init(_ color: CGColor) {
-        solid = color
+    init(_ color: CGColor, emphasis: CGFloat = 1) {
+        solid = emphasis < 1 ? (color.copy(alpha: color.alpha * emphasis) ?? color) : color
         let canvas = Theme.canvasColors
-        fills = (Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: false)) ?? color, canvas.light),
-                 Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: true)) ?? color, canvas.dark))
-        ticks = (color.copy(alpha: Theme.eventTickAlpha(dark: false)) ?? color,
-                 color.copy(alpha: Theme.eventTickAlpha(dark: true)) ?? color)
+        fills = (Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: false) * emphasis) ?? color, canvas.light),
+                 Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: true) * emphasis) ?? color, canvas.dark))
+        ticks = (color.copy(alpha: Theme.eventTickAlpha(dark: false) * emphasis) ?? color,
+                 color.copy(alpha: Theme.eventTickAlpha(dark: true) * emphasis) ?? color)
     }
 
     /// The tinted fill of an event row/block (`Theme.eventFill`).
@@ -51,6 +53,9 @@ struct DayContent: Sendable {
     let frames: [String: TimedFrame]
     /// Hours covered by timed events (the density bar at year zoom).
     let busyHours: Double
+    /// The `minSpan` the slot frames were laid out with (as an integer key), so a cached day is rebuilt when
+    /// the drawn minimum height changes (the canvas was resized, or the column went from tick to full).
+    var minSpanKey = 0
 }
 
 struct DayHeader: Sendable {
@@ -154,6 +159,8 @@ struct TimelinePalette {
     /// Text of a Tiles day outside the month, drawn at full opacity over content faded to
     /// `Theme.Tiles.outsideAlpha`: ≥ 4.5:1 on every surface with any calendar's faded fill on it.
     let outsideText: CGColor
+    /// The title of a done task: secondary text made readable (≥ 4.5:1) on its dimmed fill, whatever the colour.
+    let doneText: CGColor
 
     /// Resolves the tokens under `appearance` (dynamic colours need the drawing appearance set).
     @MainActor
@@ -182,7 +189,9 @@ struct TimelinePalette {
                 onAccent: Theme.onAccent.cgColor, now: Theme.now.cgColor,
                 weekend: weekend, todayWash: todayWash, todayWashWeekend: todayWashWeekend,
                 accentText: Theme.accentText.cgColor,
-                outsideText: Theme.readableText(.tertiaryLabelColor, on: surfaces + outside).cgColor)
+                outsideText: Theme.readableText(.tertiaryLabelColor, on: surfaces + outside).cgColor,
+                doneText: Theme.readableText(.secondaryLabelColor, on: surfaces
+                    + Theme.doneSurfaces(canvas: NSColor(cgColor: canvas) ?? .white, dark: dark)).cgColor)
         }
         return palette!
     }
@@ -636,16 +645,16 @@ final class TimelineRenderer {
                     let line1 = rect.minY + R.agendaTop + title.ascender
                     let line2 = line1 - title.descender + TextStyle.caption.font.ascender
                     put(e.time, .time, x: textX, baseline: line1, maxWidth: timeWidth + Theme.Size.gridLine, p.secondary, ctx)
-                    put(e.title, .eventTitle, x: titleX, baseline: line1, maxWidth: textRight - titleX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
+                    put(e.title, .eventTitle, x: titleX, baseline: line1, maxWidth: textRight - titleX, e.isDone ? p.doneText : p.label, ctx, strike: e.isDone)
                     put(location, .caption, x: titleX, baseline: line2, maxWidth: textRight - titleX, p.secondary, ctx)
                 } else {
                     let baseline = centredBaseline(rect, .eventTitle)
                     put(e.time, .time, x: textX, baseline: baseline, maxWidth: timeWidth + Theme.Size.gridLine, p.secondary, ctx)
-                    put(e.title, .eventTitle, x: titleX, baseline: baseline, maxWidth: textRight - titleX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
+                    put(e.title, .eventTitle, x: titleX, baseline: baseline, maxWidth: textRight - titleX, e.isDone ? p.doneText : p.label, ctx, strike: e.isDone)
                 }
             } else {
                 put(e.title, .eventTitle, x: textX, baseline: centredBaseline(rect, .eventTitle),
-                    maxWidth: textRight - textX, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
+                    maxWidth: textRight - textX, e.isDone ? p.doneText : p.label, ctx, strike: e.isDone)
             }
             if hasDot { overlapDot(CGPoint(x: x + w - R.dotInset, y: rect.midY), p, ctx) }
             hits.append(HitRegion(rect: rect, eventID: e.id))
@@ -696,7 +705,7 @@ final class TimelineRenderer {
             if h >= S.titleMinHeight {
                 let title = TextStyle.eventTitle.font
                 let titleBaseline = min(y1 + S.topPadding + title.ascender, centredBaseline(rect, .eventTitle))
-                put(e.title, .eventTitle, x: textX, baseline: titleBaseline, maxWidth: maxW, e.isDone ? p.secondary : p.label, ctx, strike: e.isDone)
+                put(e.title, .eventTitle, x: textX, baseline: titleBaseline, maxWidth: maxW, e.isDone ? p.doneText : p.label, ctx, strike: e.isDone)
                 if h >= S.detailMinHeight && level == .full {
                     let detail = e.location.map { "\(e.time) · \($0)" } ?? e.time
                     let line2 = titleBaseline - title.descender + TextStyle.caption.font.ascender
@@ -836,7 +845,7 @@ final class TimelineRenderer {
         ctx.fillPath()
         if w >= Theme.Row.textMinWidth {
             put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset, baseline: centredBaseline(rect, .captionStrong),
-                maxWidth: w - 2 * Theme.Row.allDayTextInset, bar.isDone ? p.secondary : p.label, ctx,
+                maxWidth: w - 2 * Theme.Row.allDayTextInset, bar.isDone ? p.doneText : p.label, ctx,
                 strike: bar.isDone)
         }
         hits.append(HitRegion(rect: rect, eventID: bar.id))

@@ -25,6 +25,8 @@ final class TimelineData {
     private var slotContents: [Int: DayContent] = [:]
     private var headers: [Int: DayHeader] = [:]
     private var paints: [String: EventPaint] = [:]
+    /// The same calendars' dimmed paints, for done tasks.
+    private var donePaints: [String: EventPaint] = [:]
     private var hourLabels: [Int: String] = [:]
     private var allDayKey: ClosedRange<Int>?
     private var allDayCache: (bars: [AllDayItem], rows: Int) = ([], 0)
@@ -63,12 +65,17 @@ final class TimelineData {
         var headerMap: [Int: DayHeader] = [:]
         days.reserveCapacity(columns.count)
         headerMap.reserveCapacity(columns.count)
-        for c in columns {
-            days[c.day] = content(c.day, slots: slots)
-            headerMap[c.day] = header(c.day)
-        }
         let visible = (columns.first?.day ?? 0)...(columns.last?.day ?? 0)
         let allDay = allDayBars(visible)
+        // The hour area's height, as the renderer computes it: below the header and the all-day rows.
+        let allDayHeight = allDay.rows > 0
+            ? CGFloat(min(allDay.rows, Theme.Size.allDayMaxRows)) * Theme.Size.allDayRow + Theme.Size.contentInset : 0
+        let hourHeight = size.height - Theme.Size.header - allDayHeight - 2 * Theme.Size.contentInset
+        for c in columns {
+            let level = DetailLevel.forColumnWidth(c.width)
+            days[c.day] = content(c.day, slots: slots, minSpan: slots ? Self.minSpan(level: level, height: hourHeight) : 0)
+            headerMap[c.day] = header(c.day)
+        }
         let today = model.today
         return TimelineFrame(size: size, columns: columns, today: today, nowFraction: slots ? nowFraction(today) : nil,
                              cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
@@ -116,8 +123,15 @@ final class TimelineData {
     }
 
     /// A calendar's paint (grey when the calendar is unknown).
-    func paint(_ calendarID: String) -> EventPaint {
+    func paint(_ calendarID: String, done: Bool = false) -> EventPaint {
         refreshIfNeeded()
+        if done {
+            if let hit = donePaints[calendarID] { return hit }
+            let base = paint(calendarID)
+            let dimmed = EventPaint(base.solid, emphasis: Theme.doneEmphasis)
+            donePaints[calendarID] = dimmed
+            return dimmed
+        }
         if let hit = paints[calendarID] { return hit }
         let grey = EventPaint(NSColor.systemGray.cgColor)
         paints[calendarID] = grey
@@ -188,27 +202,42 @@ final class TimelineData {
         allDayKey = nil
         weekAllDay.removeAll(keepingCapacity: true)
         paints = [:]
+        donePaints = [:]
         for c in calendars.calendars {
             paints[c.id] = EventPaint(CGColor(srgbRed: c.color.r, green: c.color.g, blue: c.color.b, alpha: c.color.a))
         }
     }
 
-    private func content(_ day: Int, slots: Bool) -> DayContent {
-        if slots, let hit = slotContents[day] { return hit }
+    /// The shortest height a time-slot block is drawn at, as a fraction of the hour area: lanes are assigned on
+    /// it so short items don't paint over a neighbour (`EventLayout.timedFrames`). Year zoom draws real extents.
+    static func minSpan(level: DetailLevel, height: CGFloat) -> Double {
+        guard height > 0 else { return 0 }
+        switch level {
+        case .density: return 0
+        case .full: return Double((Theme.Slots.minBlock + Theme.Size.gridLine) / height)
+        default: return Double((Theme.Slots.minTick + Theme.Size.gridLine) / height)
+        }
+    }
+
+    private func content(_ day: Int, slots: Bool, minSpan: Double = 0) -> DayContent {
+        let key = Int((minSpan * 1_000_000).rounded())
+        if slots, let hit = slotContents[day], hit.minSpanKey == key { return hit }
         if !slots, let hit = contents[day] { return hit }
         let events = calendars.dayEvents(day)
         let items = events.timed.map { e in
             EventItem(id: e.id, title: e.title.isEmpty ? String(localized: "New Event") : e.title,
                       location: (e.location?.isEmpty ?? true) ? nil : e.location,
-                      time: timeFormatter.string(from: e.start), paint: paint(e.calendarID),
+                      time: timeFormatter.string(from: e.start), paint: paint(e.calendarID, done: e.isDone),
                       isDone: e.isDone)
         }
         var frames: [String: TimedFrame] = [:]
         if slots {
-            for f in EventLayout.timedFrames(events, hours: hours, indexer: indexer) { frames[f.eventID] = f }
+            for f in EventLayout.timedFrames(events, hours: hours, indexer: indexer, minSpan: minSpan) {
+                frames[f.eventID] = f
+            }
         }
         let built = DayContent(timed: items, overlaps: EventLayout.overlapping(events.timed), frames: frames,
-                               busyHours: calendars.busyHours(day))
+                               busyHours: calendars.busyHours(day), minSpanKey: slots ? key : 0)
         if slots { slotContents[day] = built } else { contents[day] = built }
         return built
     }
@@ -258,7 +287,7 @@ final class TimelineData {
         let bars = EventLayout.allDayRows(events, visible: visible, indexer: indexer)
         let items = bars.compactMap { b -> AllDayItem? in
             guard let e = byID[b.eventID] else { return nil }
-            return AllDayItem(id: e.id, title: e.title, paint: paint(e.calendarID), firstDay: b.firstDay,
+            return AllDayItem(id: e.id, title: e.title, paint: paint(e.calendarID, done: e.isDone), firstDay: b.firstDay,
                               lastDay: b.lastDay, row: b.row, isDone: e.isDone)
         }
         let rows = (bars.map(\.row).max() ?? -1) + 1

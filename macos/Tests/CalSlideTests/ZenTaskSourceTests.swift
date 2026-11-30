@@ -166,4 +166,57 @@ final class ZenTaskSourceTests: XCTestCase {
         let detail = EventDetail(event: item, calendars: [], indexer: indexer, timeString: { _ in "" })
         XCTAssertEqual(detail.taskURL?.absoluteString, "zentask://task/a")
     }
+
+    /// Polls (on the main actor) until `condition`, up to `seconds`.
+    private func wait(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return condition()
+    }
+
+    func testWatchPicksUpAFileWrittenToAnExistingFolder() async throws {
+        let zen = ZenTaskSource(url: feedURL, retryInterval: .milliseconds(100))
+        zen.start()
+        try write(feedJSON())
+        let seen = await wait(3) { zen.feed?.items.count == 3 }
+        XCTAssertTrue(seen, "the folder watch reloads when the file appears")
+    }
+
+    func testWatchIsRearmedWhenTheFolderIsDeletedAndRecreated() async throws {
+        try write(feedJSON())
+        let zen = ZenTaskSource(url: feedURL, retryInterval: .milliseconds(100))
+        zen.start()
+        let first = await wait(3) { zen.feed?.items.count == 3 }
+        XCTAssertTrue(first)
+
+        try FileManager.default.removeItem(at: dir)
+        let gone = await wait(3) { zen.feed == nil && !zen.fileExists }
+        XCTAssertTrue(gone, "a deleted folder means no data")
+
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try write(feedJSON())
+        let back = await wait(3) { zen.feed?.items.count == 3 }
+        XCTAssertTrue(back, "the folder came back: found by the retry")
+
+        // And the new watch works: a rewrite inside the recreated folder is seen without any other nudge.
+        try write(#"{"version":1,"lists":[],"items":[]}"#)
+        let rewritten = await wait(3) { zen.feed?.items.isEmpty == true }
+        XCTAssertTrue(rewritten, "the re-armed watch sees changes")
+    }
+
+    func testMissingFolderAtStartIsFoundLater() async throws {
+        let missing = dir.appendingPathComponent("later")
+        let url = missing.appendingPathComponent("calendar-feed.json")
+        let zen = ZenTaskSource(url: url, retryInterval: .milliseconds(100))
+        zen.start()
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertNil(zen.feed)
+        try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
+        try feedJSON().write(to: url, atomically: true, encoding: .utf8)
+        let seen = await wait(3) { zen.feed?.items.count == 3 }
+        XCTAssertTrue(seen)
+    }
 }

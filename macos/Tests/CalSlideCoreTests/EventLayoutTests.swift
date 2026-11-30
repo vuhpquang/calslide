@@ -156,4 +156,46 @@ final class EventLayoutTests: XCTestCase {
         XCTAssertEqual(DetailLevel.forColumnWidth(3), .density)
         XCTAssertLessThan(DetailLevel.density, DetailLevel.full)
     }
+
+    // MARK: minSpan (lanes on the drawn height)
+
+    private func touchingPair() -> (DayEvents, Int) {
+        let a = ev("a", date(2026, 5, 10, 9), date(2026, 5, 10, 9, 30))
+        let b = ev("b", date(2026, 5, 10, 9, 30), date(2026, 5, 10, 9, 45))
+        let d = ix.index(of: date(2026, 5, 10))
+        return (EventLayout.bucket([a, b], days: d...d, indexer: ix)[d]!, d)
+    }
+
+    func testTouchingShortItemsShareALaneByDefault() {
+        let (day, _) = touchingPair()
+        let f = EventLayout.timedFrames(day, hours: 6...12, indexer: ix)
+        XCTAssertEqual(f.map(\.lane), [0, 0])
+        XCTAssertEqual(f.map(\.laneCount), [1, 1])
+    }
+
+    func testSmallHourHeightPutsTouchingItemsInSeparateLanes() {
+        // 130 pt for 6 h with a 17 pt drawn minimum: 17 / 130 of the range is about 47 minutes.
+        let (day, _) = touchingPair()
+        let f = EventLayout.timedFrames(day, hours: 6...12, indexer: ix, minSpan: 17.0 / 130)
+        XCTAssertEqual(f.map(\.lane), [0, 1])
+        XCTAssertEqual(f.map(\.laneCount), [2, 2])
+        XCTAssertEqual(f[0].bottom - f[0].top, 0.5 / 6, accuracy: 1e-9, "top and bottom stay the real extent")
+    }
+
+    func testLargeHourHeightKeepsThemInOneLane() {
+        // 17 / 1200 of 6 h is about 5 minutes: shorter than the items, so touching still shares a lane.
+        let (day, _) = touchingPair()
+        let f = EventLayout.timedFrames(day, hours: 6...12, indexer: ix, minSpan: 17.0 / 1200)
+        XCTAssertEqual(f.map(\.lane), [0, 0])
+        XCTAssertEqual(f.map(\.laneCount), [1, 1])
+    }
+
+    func testMinSpanLeavesDistantItemsAlone() {
+        let a = ev("a", date(2026, 5, 10, 9), date(2026, 5, 10, 9, 30))
+        let b = ev("b", date(2026, 5, 10, 11), date(2026, 5, 10, 11, 30))
+        let d = ix.index(of: date(2026, 5, 10))
+        let day = EventLayout.bucket([a, b], days: d...d, indexer: ix)[d]!
+        let f = EventLayout.timedFrames(day, hours: 6...12, indexer: ix, minSpan: 17.0 / 130)
+        XCTAssertEqual(f.map(\.laneCount), [1, 1])
+    }
 }

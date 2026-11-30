@@ -16,11 +16,17 @@ final class ZenTaskSource {
 
     @ObservationIgnored let url: URL
     @ObservationIgnored var onChange: (@MainActor () -> Void)?
+    /// How often a missing folder is looked for again (also on every activation).
+    @ObservationIgnored private let retryInterval: Duration
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var activation: NSObjectProtocol?
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
 
-    init(url: URL) { self.url = url }
+    init(url: URL, retryInterval: Duration = .seconds(30)) {
+        self.url = url
+        self.retryInterval = retryInterval
+    }
 
     /// The feed's location: ZenTask's release folder; in DEBUG, `CALSLIDE_ZENTASK_FEED` overrides it.
     static func defaultURL() -> URL { overrideURL() ?? ZenTaskFeed.defaultURL(dev: false) }
@@ -35,10 +41,11 @@ final class ZenTaskSource {
         return nil
     }
 
-    /// Reads the file now, then keeps it fresh: a watch on its folder (ZenTask replaces the file by a rename,
-    /// so the file's own inode is no use) and a recheck whenever CalSlide becomes active.
+    /// Reads the file (off the main actor), then keeps it fresh: a watch on its folder (ZenTask replaces the
+    /// file by a rename, so the file's own inode is no use; the watch is re-armed when the folder itself is
+    /// deleted or renamed, and retried while it is missing) and a recheck whenever CalSlide becomes active.
     func start() {
-        loadNow()
+        scheduleReload(after: 0)
         watchFolder()
         activation = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -50,23 +57,25 @@ final class ZenTaskSource {
         }
     }
 
-    /// Synchronous read (start-up, snapshots, tests).
+    /// Synchronous read (snapshots, tests).
     func loadNow() {
-        let data = try? Data(contentsOf: url)
-        apply(data: data, exists: FileManager.default.fileExists(atPath: url.path))
+        let (feed, exists) = Self.read(url)
+        apply(feed: feed, exists: exists)
     }
 
-    /// Reads off the main actor, then applies the result.
+    /// Reads and decodes off the main actor, then applies the result.
     func reload() async {
         let url = url
-        let (data, exists) = await Task.detached(priority: .utility) {
-            (try? Data(contentsOf: url), FileManager.default.fileExists(atPath: url.path))
-        }.value
-        apply(data: data, exists: exists)
+        let (feed, exists) = await Task.detached(priority: .utility) { Self.read(url) }.value
+        apply(feed: feed, exists: exists)
     }
 
-    private func apply(data: Data?, exists: Bool) {
-        let new = data.flatMap(ZenTaskFeed.decode)
+    private nonisolated static func read(_ url: URL) -> (ZenTaskFeed?, Bool) {
+        let data = try? Data(contentsOf: url)
+        return (data.flatMap(ZenTaskFeed.decode), FileManager.default.fileExists(atPath: url.path))
+    }
+
+    private func apply(feed new: ZenTaskFeed?, exists: Bool) {
         if exists != fileExists { fileExists = exists }
         guard new != feed else { return }
         feed = new
@@ -82,17 +91,48 @@ final class ZenTaskSource {
         }
     }
 
+    /// Watches the feed's folder; if it can't be opened (no ZenTask folder yet, or it was just removed), tries
+    /// again every `retryInterval` until it can.
     private func watchFolder() {
         guard watcher == nil else { return }
         let fd = open(url.deletingLastPathComponent().path, O_EVTONLY)
-        guard fd >= 0 else { return }  // no ZenTask folder yet: the activation recheck tries again
+        guard fd >= 0 else {
+            startRetrying()
+            return
+        }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
                                                                queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.scheduleReload(after: 0.2) }
+        source.setEventHandler { [weak self, weak source] in
+            let events = source?.data ?? []
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if events.contains(.delete) || events.contains(.rename) {
+                    // The watched folder itself is gone (or moved): this fd points at a dead inode.
+                    self.watcher?.cancel()
+                    self.watcher = nil
+                    self.watchFolder()
+                }
+                self.scheduleReload(after: 0.2)
+            }
         }
         source.setCancelHandler { close(fd) }
         source.resume()
         watcher = source
+    }
+
+    private func startRetrying() {
+        guard retryTask == nil else { return }
+        retryTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: self?.retryInterval ?? .seconds(30))
+                guard let self else { return }
+                self.watchFolder()
+                if self.watcher != nil {
+                    self.retryTask = nil
+                    await self.reload()
+                    return
+                }
+            }
+        }
     }
 }

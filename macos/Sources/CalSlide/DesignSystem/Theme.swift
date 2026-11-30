@@ -121,6 +121,16 @@ enum Theme {
 
     /// Alpha of `eventFill` (the canvas resolves calendar colours itself, per frame).
     static func eventFillAlpha(dark: Bool) -> CGFloat { dark ? 0.34 : 0.18 }
+    /// A done task keeps this share of an event's fill, tick and stripe strength: visibly paler, still there.
+    static let doneEmphasis: CGFloat = 0.45
+
+    /// The surfaces a done task's title can sit on: the darkest and the lightest possible dimmed fill over the
+    /// canvas (any calendar colour lands between them), so text readable on both is readable on all.
+    static func doneSurfaces(canvas: NSColor, dark: Bool) -> [NSColor] {
+        [NSColor.black, NSColor.white].map {
+            AccentChoice.mix($0, over: canvas, alpha: eventFillAlpha(dark: dark) * doneEmphasis)
+        }
+    }
     /// Alpha of a narrow event drawn as a tick in time-slot mode (stacked ticks are solid).
     static func eventTickAlpha(dark: Bool) -> CGFloat { dark ? 0.75 : 0.6 }
 
