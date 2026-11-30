@@ -6,6 +6,8 @@ Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calsli
 `main` (also the release branch — push straight to it). Bundle id `com.vuhpquang.calslide`.
 
 - Spec: `docs/superpowers/specs/2026-11-29-calslide-design.md`. Plan: `docs/superpowers/plans/2026-11-29-calslide-macos.md`.
+- What's next (0.1.1 gaps, the owner's next-phase requests, Android): `docs/roadmap.md`. Read it before
+  picking up new work.
 - Calendars come from EventKit only (everything macOS syncs: iCloud, Google, Exchange, CalDAV, ICS).
   **Never write to the event store** — `ReadOnlyTests` allows `import EventKit` / `EKEventStore` only in
   `Data/EventKitSource.swift` and bans EventKit's write calls (`save(`, `remove(`, `commit(`, …) in that file.
