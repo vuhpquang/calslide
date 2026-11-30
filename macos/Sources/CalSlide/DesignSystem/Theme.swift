@@ -79,8 +79,37 @@ enum Theme {
         }
         return out
     }
+    /// Secondary text in the day summary (captions, times, free rows, hour labels): the system secondary label made
+    /// opaque enough to read at 4.5:1 on every surface the sheet puts text on (its background, the list, the
+    /// card, the ribbon's bands, a hovered row). The system's own light secondary is ~3.9:1.
+    static let summaryText = NSColor(name: "calslide.summaryText") { appearance in
+        var out = NSColor.secondaryLabelColor
+        appearance.performAsCurrentDrawingAppearance { out = readableText(.secondaryLabelColor, on: summarySurfaces(appearance)) }
+        return out
+    }
+
+    /// The surfaces text sits on in the day summary, resolved under `appearance` (call inside its drawing context).
+    static func summarySurfaces(_ appearance: NSAppearance) -> [NSColor] {
+        var surfaces: [NSColor] = []
+        appearance.performAsCurrentDrawingAppearance {
+            let bases = [textBackgroundColor(), NSColor.windowBackgroundColor, card, ribbonOff]
+                .compactMap { $0.usingColorSpace(.sRGB) }
+            let hover = NSColor.selectedContentBackgroundColor.usingColorSpace(.sRGB) ?? .gray
+            surfaces = bases + bases.map { AccentChoice.mix(hover, over: $0, alpha: hoverRowAlpha) }
+        }
+        return surfaces
+    }
+
+    private static func textBackgroundColor() -> NSColor { canvas }
+
     /// A block on the day summary's ribbon: the calendar colour at this strength.
     static let ribbonBlockAlpha: CGFloat = 0.8
+    /// A hovered block's outline width, and the room an hour label keeps from the ribbon's top and bottom.
+    static let ribbonHoverOutline: CGFloat = 1.5
+    static let ribbonLabelHeight: CGFloat = 12
+    static let ribbonMinBlockWidth: CGFloat = 2
+    /// The day summary's stat numbers shrink to at most this fraction before truncating.
+    static let statMinScale: CGFloat = 0.7
 
     /// A highlighted day's tint: the colour at this alpha over the day's surface (pre-composited, opaque).
     static func highlightTintAlpha(dark: Bool) -> CGFloat { dark ? 0.12 : 0.08 }

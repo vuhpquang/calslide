@@ -15,6 +15,8 @@ struct DaySummaryContent {
         let lane: Int
         let laneCount: Int
         let isDone: Bool
+        /// "Standup, 09:30 – 09:45" (VoiceOver and the tooltip).
+        let accessibilityLabel: String
     }
 
     let env: AppEnvironment
@@ -61,10 +63,24 @@ struct DaySummaryContent {
         let frames = EventLayout.timedFrames(DayEvents(day: day, allDay: [], timed: timedItems.map(\.event)),
                                              hours: 0...24, indexer: indexer, minSpan: 0.01)
         let byID = Dictionary(frames.map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
+        // Blocks sit by clock time, like the hour labels and the working band (on a DST day real elapsed time
+        // and the clock differ by an hour); lanes come from the layout.
+        let range = indexer.dayRange(day), cal = indexer.calendar
+        func clockFraction(_ date: Date) -> Double {
+            if date <= range.lowerBound { return 0 }
+            if date >= range.upperBound { return 1 }
+            let c = cal.dateComponents([.hour, .minute, .second], from: date)
+            return (Double(c.hour ?? 0) * 3600 + Double(c.minute ?? 0) * 60 + Double(c.second ?? 0)) / 86400
+        }
+        let formatter = timeFormatter
         blocks = timedItems.compactMap { i in
             guard let f = byID[i.id] else { return nil }
-            return Block(id: i.id, title: i.event.title, color: i.calendar?.color, top: f.top, bottom: f.bottom,
-                         lane: f.lane, laneCount: f.laneCount, isDone: i.isDone)
+            let title = i.event.title.isEmpty ? String(localized: "New Event") : i.event.title
+            let times = i.end > i.start ? "\(formatter.string(from: i.start)) – \(formatter.string(from: i.end))"
+                : formatter.string(from: i.start)
+            return Block(id: i.id, title: title, color: i.calendar?.color, top: clockFraction(i.start),
+                         bottom: max(clockFraction(i.end), clockFraction(i.start)), lane: f.lane, laneCount: f.laneCount,
+                         isDone: i.isDone, accessibilityLabel: "\(title), \(times)")
         }
     }
 

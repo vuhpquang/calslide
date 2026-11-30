@@ -332,7 +332,7 @@ final class TimelineModel {
         case .zoomIn: zoomByKey(Tuning.keyZoom)
         case .zoomOut: zoomByKey(1 / Tuning.keyZoom)
         case .summary:
-            if let day = targetDay { showDaySummary(day: day) }
+            showDaySummary(day: targetDay ?? today)
         case .escape:
             if selectedEventID != nil {
                 selectedEventID = nil
@@ -504,7 +504,7 @@ final class TimelineModel {
         if summaryDay != nil { summaryDay = nil }
     }
 
-    /// The day the keyboard acts on: the open one, else the one under the pointer.
+    /// The day the keyboard acts on: the open one, else the one under the pointer (the menu and Space fall back to today).
     var targetDay: Int? {
         if let openDay { return openDay }
         return hoverDay.map { Int($0.rounded(.down)) }

@@ -31,6 +31,7 @@ struct DaySummaryView: View {
     @State private var hovered: String?
     @State private var selected: String?
     @State private var detailID: String?
+    @State private var scrollTarget: String?
     @FocusState private var listFocused: Bool
 
     var body: some View {
@@ -54,6 +55,7 @@ struct DaySummaryView: View {
 
     private func open(_ id: String) {
         selected = id
+        scrollTarget = id  // the list is lazy: bring the row in, and its popover shows once it exists
         detailID = id
     }
 
@@ -105,16 +107,28 @@ struct DaySummaryView: View {
     // MARK: List
 
     private func list(_ c: DaySummaryContent) -> some View {
+        ScrollViewReader { proxy in
+            listBody(c)
+                .onChange(of: scrollTarget) {
+                    if let id = scrollTarget {
+                        withAnimation(nil) { proxy.scrollTo(id, anchor: .center) }
+                        scrollTarget = nil
+                    }
+                }
+        }
+    }
+
+    private func listBody(_ c: DaySummaryContent) -> some View {
         List(selection: $selected) {
             if !c.isLoaded {
                 Text("Loading…")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(nsColor: Theme.summaryText))
                     .selectionDisabled()
             } else if let summary = c.summary, summary.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text("Nothing on this day")
                     Text(c.freeLine)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(nsColor: Theme.summaryText))
                 }
                 .selectionDisabled()
             }
@@ -146,7 +160,7 @@ struct DaySummaryView: View {
                                 Swatch(color: c.color(entry.calendar.color))
                                 Text(entry.calendar.title)
                                 Spacer()
-                                Text("\(entry.count)").monospacedDigit().foregroundStyle(.secondary)
+                                Text("\(entry.count)").monospacedDigit().foregroundStyle(Color(nsColor: Theme.summaryText))
                             }
                             .selectionDisabled()
                         }
@@ -170,12 +184,12 @@ struct DaySummaryView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(item.event.title.isEmpty ? String(localized: "New Event") : item.event.title)
                         .strikethrough(item.isDone)
-                        .foregroundStyle(item.isDone ? .secondary : .primary)
+                        .foregroundStyle(item.isDone ? Color(nsColor: Theme.summaryText) : .primary)
                         .lineLimit(1)
                     if let time {
-                        Text(time).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        Text(time).font(.caption).foregroundStyle(Color(nsColor: Theme.summaryText)).monospacedDigit()
                     } else if item.isSpanning {
-                        Text("Day \(item.dayNumber) of \(item.dayCount)").font(.caption).foregroundStyle(.secondary)
+                        Text("Day \(item.dayNumber) of \(item.dayCount)").font(.caption).foregroundStyle(Color(nsColor: Theme.summaryText))
                     }
                 }
                 Spacer(minLength: 0)
@@ -184,6 +198,7 @@ struct DaySummaryView: View {
         }
         .buttonStyle(.plain)
         .tag(item.id)
+        .id(item.id)
         .listRowBackground(hovered == item.id ? Color(nsColor: .selectedContentBackgroundColor).opacity(Theme.hoverRowAlpha) : nil)
         .onHover { inside in hovered = inside ? item.id : (hovered == item.id ? nil : hovered) }
         .popover(isPresented: Binding(get: { detailID == item.id }, set: { if !$0, detailID == item.id { detailID = nil } }),
@@ -215,10 +230,10 @@ private struct Stat: View {
                 .font(.title2.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(Theme.statMinScale)
             Text(caption)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: Theme.summaryText))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -241,9 +256,9 @@ private struct FreeRow: View {
     var body: some View {
         HStack(spacing: Theme.Space.s) {
             Image(systemName: "circle.dashed")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: Theme.summaryText))
                 .frame(width: Theme.Size.calendarSwatch)
-            Text(text).foregroundStyle(.secondary).monospacedDigit()
+            Text(text).foregroundStyle(Color(nsColor: Theme.summaryText)).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }
@@ -290,9 +305,9 @@ private struct DayRibbon: View {
                             .frame(width: laneW, height: Theme.Size.gridLine).offset(x: laneX, y: y)
                     }
                     Text(content.hourLabel(h))
-                        .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                        .font(.caption2).foregroundStyle(Color(nsColor: Theme.summaryText)).monospacedDigit()
                         .frame(width: Theme.Size.ribbonLabel - Theme.Space.xs, alignment: .trailing)
-                        .offset(y: min(max(y - 6, 0), height - 12))
+                        .offset(y: min(max(y - Theme.ribbonLabelHeight / 2, 0), height - Theme.ribbonLabelHeight))
                 }
                 ForEach(content.blocks) { b in
                     let w = laneW / CGFloat(b.laneCount)
@@ -300,13 +315,14 @@ private struct DayRibbon: View {
                     RoundedRectangle(cornerRadius: Theme.Radius.slotTick, style: .continuous)
                         .fill(content.color(b.color, emphasis: b.isDone ? Theme.doneEmphasis : 1))
                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.slotTick, style: .continuous)
-                            .strokeBorder(Color(nsColor: .labelColor), lineWidth: hovered == b.id ? Theme.Size.todayBorder : 0))
-                        .frame(width: max(w - Theme.Size.gridLine, 2), height: h)
+                            .strokeBorder(Color(nsColor: .labelColor), lineWidth: hovered == b.id ? Theme.ribbonHoverOutline : 0))
+                        .frame(width: max(w - Theme.Size.gridLine, Theme.ribbonMinBlockWidth), height: h)
                         .offset(x: laneX + w * CGFloat(b.lane), y: top)
                         .onHover { inside in hovered = inside ? b.id : (hovered == b.id ? nil : hovered) }
                         .onTapGesture { onOpen(b.id) }
-                        .help(b.title)
-                        .accessibilityLabel(b.title)
+                        .help(b.accessibilityLabel)
+                        .accessibilityLabel(b.accessibilityLabel)
+                        .accessibilityAddTraits(.isButton)
                 }
             }
         }

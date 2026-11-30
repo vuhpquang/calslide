@@ -25,8 +25,8 @@ struct ViewMenuState: Equatable {
     var canvasShown = true
     /// The time-slot hours (View → Hour Range).
     var hours = HourRange.all
-    /// The main window is the key window and no day summary covers it: Show Day Summary (Space) and Highlight
-    /// Day… apply. (Space with another window key would be taken from its controls.)
+    /// The canvas is the key window's first responder and no day summary covers it: Show Day Summary (Space) and
+    /// Highlight Day… (⇧⌘H) apply. (Space anywhere else would be taken from that control.)
     var canvasKey = true
 
     @MainActor
@@ -80,8 +80,23 @@ final class ViewMenuModel: ObservableObject {
         observe()
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+                MainActor.assumeIsolated {
+                    self?.watchResponder(of: NSApp.keyWindow)
+                    self?.refresh()
+                }
             }
+        }
+    }
+
+    /// The first responder isn't announced, so the canvas window's `firstResponder` is observed (KVO) while it
+    /// is the key window.
+    private var responderObservation: NSKeyValueObservation?
+
+    private func watchResponder(of window: NSWindow?) {
+        responderObservation = nil
+        guard let window, window === TimelineCanvas.canvasWindow else { return }
+        responderObservation = window.observe(\.firstResponder, options: []) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.refresh() }
         }
     }
 
@@ -93,8 +108,11 @@ final class ViewMenuModel: ObservableObject {
 
     private static func read(_ env: AppEnvironment) -> ViewMenuState {
         let content = ContentState.make(access: env.store.access, calendarCount: env.store.calendars.count)
+        // Space belongs to the canvas only while it is the first responder (a sidebar checkbox or a focused
+        // toolbar control keeps it).
         let canvasKey = env.timeline.summaryDay == nil
             && NSApp.keyWindow != nil && NSApp.keyWindow === TimelineCanvas.canvasWindow
+            && TimelineCanvas.current != nil && NSApp.keyWindow?.firstResponder === TimelineCanvas.current
         return ViewMenuState(prefs: env.prefs, span: env.timeline.span, canvasShown: content == .canvas,
                              canvasKey: canvasKey)
     }
@@ -162,11 +180,11 @@ struct ViewCommands: Commands {
                 .keyboardShortcut("t")
                 .disabled(!state.canvasShown)
             Divider()
-            Button("Show Day Summary") { model.showDaySummary(day: model.targetDay ?? model.today) }
+            Button("Show Day Summary") { model.key(.summary) }
                 .keyboardShortcut(.space, modifiers: [])
                 .disabled(!state.canSummarize)
             Button("Highlight Day…") { TimelineCanvas.current?.highlightDay(nil) }
-                .keyboardShortcut("h", modifiers: [.command, .option])
+                .keyboardShortcut("h", modifiers: [.command, .shift])
                 .disabled(!state.canSummarize)
             Divider()
             Toggle("Calendar Sidebar", isOn: Binding(get: { state.sidebarVisible }, set: { prefs.sidebarVisible = $0 }))

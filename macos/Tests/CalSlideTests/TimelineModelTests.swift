@@ -661,7 +661,9 @@ final class TimelineModelTests: XCTestCase {
     func testSpaceOpensTheSummaryOfTheHoveredOrOpenDay() {
         let model = evenModel()
         model.key(.summary)
-        XCTAssertNil(model.summaryDay, "no hovered or open day: nothing to open")
+        XCTAssertEqual(model.summaryDay, model.today, "no hovered or open day: today, as the menu does")
+        model.closeSummary()
+        model.span = TimeSpan(start: 9000, dayCount: 30)  // the summary moved the span to today
         model.hover(x: 500, width: 1000)  // day 9015
         XCTAssertEqual(model.targetDay, 9015)
         model.key(.summary)
