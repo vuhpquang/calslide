@@ -65,6 +65,23 @@ enum Theme {
         return rgb(dark ? pair.1 : pair.0)
     }
 
+    /// Hovered row in the day summary list, and the wash behind a highlight's pill there.
+    static let hoverRowAlpha: CGFloat = 0.12
+    static let pillWashAlpha: CGFloat = 0.18
+    /// The day summary ribbon's off hours: a wash over the sheet's background, darker than the working-hours
+    /// band (`card`) in both appearances.
+    static let ribbonOff = NSColor(name: "calslide.ribbonOff") { appearance in
+        let base = NSColor.windowBackgroundColor
+        let wash = isDark(appearance) ? NSColor(white: 0, alpha: 0.25) : NSColor(white: 0, alpha: 0.05)
+        var out = base
+        appearance.performAsCurrentDrawingAppearance {
+            out = NSColor(cgColor: over(wash.cgColor, base.cgColor)) ?? base
+        }
+        return out
+    }
+    /// A block on the day summary's ribbon: the calendar colour at this strength.
+    static let ribbonBlockAlpha: CGFloat = 0.8
+
     /// A highlighted day's tint: the colour at this alpha over the day's surface (pre-composited, opaque).
     static func highlightTintAlpha(dark: Bool) -> CGFloat { dark ? 0.16 : 0.10 }
     /// The wash behind a highlighted day's bar in the year band.
@@ -220,6 +237,11 @@ enum Theme {
         static let detailPopover: CGFloat = 320
         /// The highlight editor popover.
         static let highlightEditor: CGFloat = 300
+        /// The day summary sheet, its hour ribbon (width, hour-label column, least block height) and stat cells.
+        static let daySummary = CGSize(width: 640, height: 540)
+        static let ribbonWidth: CGFloat = 104
+        static let ribbonLabel: CGFloat = 34
+        static let ribbonMinBlock: CGFloat = 4
         /// Settings → Highlights: the list's least height.
         static let highlightList: CGFloat = 180
         static let detailNotesMaxLines = 8

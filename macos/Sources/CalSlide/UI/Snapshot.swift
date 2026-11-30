@@ -560,5 +560,32 @@ extension Snapshot {
                               transport: UpToDateTransport())
         renderHosted(dir, "zentask-settings-calendars", size: size,
                      SettingsPreview(env: env, updater: updater, pane: .calendars))
+        await renderDaySummaries(env, dir: dir)
+    }
+
+    /// The day summary sheet (a sheet can't render offscreen, so the view is laid out on its own): a busy work
+    /// day with ZenTask tasks and a highlight, a day off, an empty day, and a month that hasn't loaded yet.
+    private static func renderDaySummaries(_ env: AppEnvironment, dir: URL) async {
+        prepare(.monthStacked, env)
+        setHighlights(fixtureHighlights(today: env.timeline.today, env), env)
+        await env.store.waitForLoads()
+        let today = env.timeline.today
+        func render(_ name: String, _ env: AppEnvironment, day: Int) {
+            renderHosted(dir, name, size: Theme.Size.daySummary,
+                         DaySummaryView(env: env, day: day).tint(env.prefs.accentChoice.color))
+        }
+        render("day-summary", env, day: today)
+        // The same day at full height, to read the lists below the fold (scrolled away in the sheet).
+        renderHosted(dir, "day-summary-full", size: CGSize(width: Theme.Size.daySummary.width, height: 900),
+                     DaySummaryView(env: env, day: today, height: 900))
+        render("day-summary-dayoff", env, day: today + 3)
+        render("day-summary-loading", env, day: today + 600)
+        // No events at all: a stub source in the granted state.
+        let empty = AppEnvironment(source: StateSource(access: .granted, calendars: []),
+                                   defaults: CalSlideDefaults.store, reduceMotion: false, clock: { FixtureEnvironment.now })
+        empty.store.ensureLoaded(days: (today - 3)...(today + 10))
+        await empty.store.waitForLoads()
+        render("day-summary-empty", empty, day: today + 7)
+        setHighlights([], env)
     }
 }

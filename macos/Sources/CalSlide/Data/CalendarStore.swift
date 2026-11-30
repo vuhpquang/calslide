@@ -252,6 +252,12 @@ final class CalendarStore {
         return nil
     }
 
+    /// Whether `day`'s month has been fetched (an empty `dayEvents` before that means "not yet", not "nothing").
+    func isLoaded(_ day: Int) -> Bool {
+        _ = revision
+        return access == .granted && months[monthKey(day)] != nil
+    }
+
     /// The visible (not hidden) events of `day`; empty until its month is loaded.
     func dayEvents(_ day: Int) -> DayEvents {
         _ = revision  // observers of a day's events redraw when it bumps

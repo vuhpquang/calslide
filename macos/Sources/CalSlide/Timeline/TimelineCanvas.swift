@@ -76,10 +76,15 @@ class TimelineCanvas: NSView {
 
     /// The window showing the canvas (the main window), for shortcuts that only apply there.
     static weak var canvasWindow: NSWindow?
+    /// The canvas on screen (the latest to join the window): the View menu's Highlight Day… goes to it.
+    static weak var current: TimelineCanvas?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window { Self.canvasWindow = window }
+        if let window {
+            Self.canvasWindow = window
+            Self.current = self
+        }
         minuteTimer?.invalidate()
         minuteTimer = nil
         guard window != nil else {

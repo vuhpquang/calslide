@@ -1,3 +1,4 @@
+import AppKit
 import CalSlideCore
 import Foundation
 import XCTest
@@ -634,5 +635,65 @@ final class TimelineModelTests: XCTestCase {
         model.onShowDaySummary = { asked.append($0) }
         model.showDaySummary(day: 9006)
         XCTAssertEqual(asked, [9006])
+    }
+
+    func testSummaryOpensMovesAndFollowsInTheTimeline() {
+        let model = evenModel()  // days 9000…9029
+        XCTAssertNil(model.summaryDay)
+        model.showDaySummary(day: 9010)
+        XCTAssertEqual(model.summaryDay, 9010)
+        XCTAssertEqual(model.span.start, 9000, "a visible day doesn't move the span")
+        model.moveSummary(by: 1)
+        XCTAssertEqual(model.summaryDay, 9011)
+        model.showDaySummary(day: 9029)
+        model.moveSummary(by: 1)  // 9030 is past the span: the span follows and keeps its width
+        XCTAssertEqual(model.summaryDay, 9030)
+        XCTAssertTrue(model.span.visibleDays.contains(9030))
+        XCTAssertEqual(model.span.dayCount, 30)
+        model.moveSummary(by: -1)
+        XCTAssertEqual(model.summaryDay, 9029)
+        model.closeSummary()
+        XCTAssertNil(model.summaryDay)
+        model.moveSummary(by: 1)  // closed: nothing happens
+        XCTAssertNil(model.summaryDay)
+    }
+
+    func testSpaceOpensTheSummaryOfTheHoveredOrOpenDay() {
+        let model = evenModel()
+        model.key(.summary)
+        XCTAssertNil(model.summaryDay, "no hovered or open day: nothing to open")
+        model.hover(x: 500, width: 1000)  // day 9015
+        XCTAssertEqual(model.targetDay, 9015)
+        model.key(.summary)
+        XCTAssertEqual(model.summaryDay, 9015)
+    }
+
+    func testSummaryInTilesShowsTheDaysMonth() {
+        let model = makeModel()
+        model.setView(.tiles)
+        let jan = day(2027, 1, 15)
+        model.showDaySummary(day: jan)
+        XCTAssertTrue(model.monthGrid.monthDays.contains(jan))
+    }
+
+    func testViewMenuSummaryNeedsTheCanvasKey() {
+        var state = ViewMenuState(view: .timeline, interaction: .slide, timeSlots: false, sidebarVisible: false, dayCount: 30)
+        XCTAssertTrue(state.canSummarize)
+        state.canvasKey = false
+        XCTAssertFalse(state.canSummarize, "Space must stay with another window's controls")
+        state.canvasKey = true
+        state.canvasShown = false
+        XCTAssertFalse(state.canSummarize)
+    }
+
+    func testSpaceReturnAndEnterAreSummaryKeys() {
+        func key(_ code: UInt16, _ chars: String) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                             context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false,
+                             keyCode: code)!
+        }
+        XCTAssertEqual(TimelineKey.from(key(49, " ")), .summary)
+        XCTAssertEqual(TimelineKey.from(key(36, "\r")), .summary)
+        XCTAssertEqual(TimelineKey.from(key(76, "\u{3}")), .summary)
     }
 }

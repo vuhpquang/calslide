@@ -25,16 +25,20 @@ struct ViewMenuState: Equatable {
     var canvasShown = true
     /// The time-slot hours (View → Hour Range).
     var hours = HourRange.all
+    /// The main window is the key window and no day summary covers it: Show Day Summary (Space) and Highlight
+    /// Day… apply. (Space with another window key would be taken from its controls.)
+    var canvasKey = true
 
     @MainActor
-    init(prefs: Prefs, span: TimeSpan, canvasShown: Bool = true) {
+    init(prefs: Prefs, span: TimeSpan, canvasShown: Bool = true, canvasKey: Bool = true) {
         self.init(view: prefs.view, interaction: prefs.interaction, timeSlots: prefs.timeSlots,
                   sidebarVisible: prefs.sidebarVisible, dayCount: span.dayCount, canvasShown: canvasShown,
-                  hours: prefs.hourRange)
+                  hours: prefs.hourRange, canvasKey: canvasKey)
     }
 
     init(view: ViewMode, interaction: Interaction, timeSlots: Bool, sidebarVisible: Bool, dayCount: Double,
-         canvasShown: Bool = true, hours: HourRange = .all) {
+         canvasShown: Bool = true, hours: HourRange = .all, canvasKey: Bool = true) {
+        self.canvasKey = canvasKey
         self.hours = hours
         self.view = view
         self.interaction = interaction
@@ -53,6 +57,7 @@ struct ViewMenuState: Equatable {
         canvasShown && timeSlots && self.hours.canNudge(which, by: hours)
     }
     var canResetHours: Bool { canvasShown && timeSlots && hours != .all }
+    var canSummarize: Bool { canvasShown && canvasKey }
 
     var otherInteraction: Interaction { interaction == .slide ? .click : .slide }
     var interactionToggleTitle: String {
@@ -73,11 +78,25 @@ final class ViewMenuModel: ObservableObject {
         self.env = env
         state = Self.read(env)
         observe()
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
+    }
+
+    /// Re-reads the state (the key window isn't observable, so window changes call this).
+    private func refresh() {
+        let fresh = Self.read(env)
+        if fresh != state { state = fresh }
     }
 
     private static func read(_ env: AppEnvironment) -> ViewMenuState {
         let content = ContentState.make(access: env.store.access, calendarCount: env.store.calendars.count)
-        return ViewMenuState(prefs: env.prefs, span: env.timeline.span, canvasShown: content == .canvas)
+        let canvasKey = env.timeline.summaryDay == nil
+            && NSApp.keyWindow != nil && NSApp.keyWindow === TimelineCanvas.canvasWindow
+        return ViewMenuState(prefs: env.prefs, span: env.timeline.span, canvasShown: content == .canvas,
+                             canvasKey: canvasKey)
     }
 
     private func observe() {
@@ -142,6 +161,13 @@ struct ViewCommands: Commands {
             Button("Today") { model.goToToday() }
                 .keyboardShortcut("t")
                 .disabled(!state.canvasShown)
+            Divider()
+            Button("Show Day Summary") { model.showDaySummary(day: model.targetDay ?? model.today) }
+                .keyboardShortcut(.space, modifiers: [])
+                .disabled(!state.canSummarize)
+            Button("Highlight Day…") { TimelineCanvas.current?.highlightDay(nil) }
+                .keyboardShortcut("h", modifiers: [.command, .option])
+                .disabled(!state.canSummarize)
             Divider()
             Toggle("Calendar Sidebar", isOn: Binding(get: { state.sidebarVisible }, set: { prefs.sidebarVisible = $0 }))
                 .keyboardShortcut("s", modifiers: [.command, .option])

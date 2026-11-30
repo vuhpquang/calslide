@@ -245,6 +245,14 @@ bars with a 2 pt solid cap. A drag across day headers (Timeline) or tile date li
 an accent wash and outline while the editor popover is open. The editor is stock controls: label field,
 nine swatches, From / To date fields, Cancel (leading) / Save.
 
+### Day summary sheet (0.3.0, direction C "Day ribbon")
+
+A 640 × 540 pt sheet: header (‹ ›, the date, highlight pills, close), four stats (busy, free in working time or
+"Day off", events, tasks), then a 0–24 h ribbon (working hours on the `card` band, the rest on
+`Theme.ribbonOff`, items as blocks in their calendar colour at `ribbonBlockAlpha`, labelled every 3 h) beside
+a stock inset `List`: All day, Schedule (with "Free a – b" rows), Tasks (all-day and done ones), By calendar.
+Hovering a block or a row lights the other; a row or block opens the details popover. Stock controls only.
+
 ## 6. Layout and density
 
 - **Window:** default 1180 × 720, minimum 720 × 480.

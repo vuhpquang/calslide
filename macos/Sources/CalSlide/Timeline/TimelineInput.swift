@@ -21,6 +21,7 @@ extension TimelineKey {
         case 123: return .left
         case 124: return .right
         case 53: return .escape
+        case 49, 36, 76: return .summary  // Space, Return, Enter
         default: break
         }
         switch event.charactersIgnoringModifiers {
@@ -132,6 +133,12 @@ extension TimelineCanvas {
         if let dismissal = details.lastMouseDismissal, dismissal.window === window, dismissal.time >= lastMouseDown {
             details.lastMouseDismissal = nil
             guard model.hitRegions.contains(where: { $0.rect.contains(p) }) else { return }
+        }
+        // A double-click on a day (not on an event) opens its summary; in Click mode the first click already
+        // opened the day, and the second must not close it again.
+        if event.clickCount >= 2, !model.hitRegions.contains(where: { $0.rect.contains(p) }), let day = day(at: p) {
+            model.showDaySummary(day: day)
+            return
         }
         _ = model.click(x: Double(p.x), y: Double(p.y))
         startAnimatingIfNeeded()

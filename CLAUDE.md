@@ -110,6 +110,15 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
   the hook Task 3 fills) / Highlight… / Edit / Remove; dragging across day headers (Timeline) or tile date
   lines (Tiles) selects a range (`TimelineModel.selection`) and opens the editor popover
   (`Timeline/HighlightEditor.swift`, also used in Settings → Highlights).
+- Day summary (0.3.0): `TimelineModel.summaryDay` drives a sheet on the main window (`MainView` →
+  `UI/DaySummary/DaySummarySheet` → `DaySummaryView`, direction C "Day ribbon"; numbers from
+  `CalSlideCore/DaySummary`, lists split by `allDayEvents` / `schedule` / `extraTasks` so no item shows twice;
+  `CalendarStore.isLoaded(day)` tells "month still loading" from "nothing on this day"). ‹ › = `moveSummary`
+  (the span follows, `reveal`). Opens by double-click on a day (not an event), a click on a header date / tile
+  date line (a one-day header drag), Space / Return on the open or hovered day, the context menu, View → Show
+  Day Summary (Space; enabled only while the main window is key, `ViewMenuState.canvasKey` — a no-modifier menu
+  key would take Space from other windows' controls; checked that it never fires while a text field is being
+  edited) and View → Highlight Day… (⌥⌘H).
 - Calendar access granted (or withdrawn) in System Settings while the app runs: `EventKitSource` rechecks on
   `didBecomeActive`, recreates its `EKEventStore` on the grant and fires `onChange`; the store then queues
   every month a view asked for.

@@ -33,6 +33,11 @@ struct MainView: View {
                 if content == .canvas { HeaderToggles(env: env) }
             }
         }
+        .sheet(isPresented: Binding(get: { env.timeline.summaryDay != nil && content == .canvas },
+                                    set: { if !$0 { env.timeline.closeSummary() } })) {
+            DaySummarySheet(env: env)
+                .tint(prefs.accentChoice.color)
+        }
         .tint(prefs.accentChoice.color)  // a new Color per choice, so the toolbar re-tints at once
         .background(WindowFrameAutosave(name: frameAutosaveName))
     }

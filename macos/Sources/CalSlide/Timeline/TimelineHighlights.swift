@@ -56,10 +56,15 @@ extension TimelineCanvas {
         if let day { model.extendSelection(to: day) }
     }
 
-    /// The drag ended. Returns true when it selected several days and opened the editor (a one-day "drag" is
-    /// a plain click on the date and goes on as one).
+    /// The drag ended. Several days open the highlight editor; a one-day "drag" is a click on the date and
+    /// opens that day's summary. Always true: the gesture is handled.
     func finishHeaderSelection() -> Bool {
         selecting = false
+        if let range = model.endSelection(), range.count == 1 {
+            model.clearSelection()
+            model.showDaySummary(day: range.lowerBound)
+            return true
+        }
         if let range = model.endSelection(), range.count > 1 {
             openEditor(for: Highlight(label: "", color: .blue, start: CalendarDate(day: range.lowerBound, indexer: model.indexer),
                                       end: CalendarDate(day: range.upperBound, indexer: model.indexer)),
@@ -67,7 +72,7 @@ extension TimelineCanvas {
             return true
         }
         model.clearSelection()
-        return false
+        return true
     }
 
     // MARK: Editor
@@ -85,6 +90,13 @@ extension TimelineCanvas {
                                  if isNew { prefs.addHighlight(saved) } else { prefs.updateHighlight(saved) }
                              },
                              onClose: { [weak self] in self?.model.clearSelection() })
+    }
+
+    /// View → Highlight Day…: the editor for the open or hovered day (today without either).
+    @objc func highlightDay(_ sender: Any?) {
+        let day = model.targetDay ?? model.today
+        let date = CalendarDate(day: day, indexer: model.indexer)
+        openEditor(for: Highlight(label: "", color: .blue, start: date, end: date), isNew: true, selecting: day...day)
     }
 
     // MARK: Context menu

@@ -173,3 +173,40 @@ private extension DaySummary.Entry {
     }
     var isItem: Bool { if case .item = self { return true } else { return false } }
 }
+
+// MARK: What the sheet lists where (so nothing shows twice)
+
+extension DaySummary {
+    /// "All day": all-day events. All-day tasks are listed under `extraTasks`.
+    public var allDayEvents: [Item] { allDay.filter { !$0.isTask } }
+
+    /// "Schedule": timed events and open timed tasks in order, with the free gaps. Done tasks are listed under
+    /// `extraTasks` (struck); they never made the day busy.
+    public var schedule: [Entry] {
+        timed.filter {
+            if case .item(let i) = $0 { return !(i.isTask && i.isDone) }
+            return true
+        }
+    }
+
+    /// "Tasks": the day's tasks that the schedule doesn't show, i.e. all-day tasks and done ones.
+    public var extraTasks: [Item] { tasks.filter { $0.event.isAllDay || $0.isDone } }
+
+    /// The day has nothing on it at all.
+    public var isEmpty: Bool { allDay.isEmpty && timed.allSatisfy { if case .free = $0 { return true } else { return false } } }
+
+    /// Every item of the day once, in the order the sheet lists them (all day, schedule, tasks).
+    public var listedItems: [Item] {
+        allDayEvents + schedule.compactMap { if case .item(let i) = $0 { return i } else { return nil } } + extraTasks
+    }
+}
+
+/// "4 h 30 min", "3 h", "45 min".
+public enum DurationText {
+    public static func format(minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        if h > 0 && m > 0 { return "\(h) h \(m) min" }
+        if h > 0 { return "\(h) h" }
+        return "\(m) min"
+    }
+}

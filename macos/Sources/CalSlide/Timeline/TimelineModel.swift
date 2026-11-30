@@ -6,10 +6,11 @@
 import CalSlideCore
 import Foundation
 import Observation
-import os
 
 enum TimelineKey: Sendable {
     case left, right, today, zoomIn, zoomOut, escape
+    /// Space / Return: the summary of the hovered or open day.
+    case summary
 }
 
 enum ClickResult: Equatable, Sendable {
@@ -102,7 +103,9 @@ final class TimelineModel {
     private(set) var selection: ClosedRange<Int>?
     @ObservationIgnored private var selectionAnchor: Int?
 
-    /// Opens the day summary for `day`. Task 3 sets this; until then the request is only logged.
+    /// The day whose summary sheet is open (nil = closed). The main window shows the sheet.
+    private(set) var summaryDay: Int?
+    /// Called after the summary opens (tests).
     @ObservationIgnored var onShowDaySummary: ((Int) -> Void)?
 
     /// Canvas size the last input was measured against.
@@ -327,6 +330,8 @@ final class TimelineModel {
         case .today: goToToday()
         case .zoomIn: zoomByKey(Tuning.keyZoom)
         case .zoomOut: zoomByKey(1 / Tuning.keyZoom)
+        case .summary:
+            if let day = targetDay { showDaySummary(day: day) }
         case .escape:
             if selectedEventID != nil {
                 selectedEventID = nil
@@ -469,14 +474,39 @@ final class TimelineModel {
         if selection != nil { selection = nil }
     }
 
-    /// Show the summary of `day` (context menu now; the other gestures in Task 3).
+    /// Opens the summary of `day` and makes sure the view shows it.
     func showDaySummary(day: Int) {
-        guard let onShowDaySummary else {
-            Logger(subsystem: "com.vuhpquang.calslide", category: "daysummary")
-                .info("showDaySummary(day: \(day)) has no handler yet")
-            return
+        closeCards()
+        summaryDay = day
+        reveal(day)
+        onShowDaySummary?(day)
+    }
+
+    /// ‹ / › in the sheet: the previous or next day; the view follows so the day stays visible.
+    func moveSummary(by days: Int) {
+        guard let day = summaryDay else { return }
+        summaryDay = day + days
+        reveal(day + days)
+    }
+
+    func closeSummary() {
+        if summaryDay != nil { summaryDay = nil }
+    }
+
+    /// The day the keyboard acts on: the open one, else the one under the pointer.
+    var targetDay: Int? {
+        if let openDay { return openDay }
+        return hoverDay.map { Int($0.rounded(.down)) }
+    }
+
+    /// Brings `day` into view: Timeline recentres a span that doesn't contain it (same width, so zoom stays),
+    /// Tiles shows its month. Loading the month follows from the span change.
+    func reveal(_ day: Int) {
+        if isTiles {
+            if !monthGrid.monthDays.contains(day) { showMonth(containing: day) }
+        } else if Double(day) < span.start || Double(day + 1) > span.end {
+            span = span.centered(on: day)
         }
-        onShowDaySummary(day)
     }
 
     func setInteraction(_ interaction: Interaction) {

@@ -265,3 +265,36 @@ extension DaySummaryTests {
         XCTAssertTrue(frees(s2931).isEmpty)
     }
 }
+
+extension DaySummaryTests {
+    func testEveryItemIsListedExactlyOnce() {
+        let meeting = ev("m", date(2026, 12, 9, 10, 0), date(2026, 12, 9, 11, 0))
+        let holiday = ev("h", date(2026, 12, 9, 0, 0), date(2026, 12, 10, 0, 0), allDay: true)
+        let openTask = ev("t1", cal: "zentask:inbox", date(2026, 12, 9, 14, 0), date(2026, 12, 9, 15, 0))
+        let doneTask = ev("t2", cal: "zentask:inbox", date(2026, 12, 9, 9, 0), date(2026, 12, 9, 9, 30), done: true)
+        let allDayTask = ev("t3", cal: "zentask:inbox", date(2026, 12, 9, 0, 0), date(2026, 12, 10, 0, 0), allDay: true)
+        let s = make([meeting, holiday, openTask, doneTask, allDayTask])
+        XCTAssertEqual(s.allDayEvents.map(\.event.id), ["h"])
+        XCTAssertEqual(items(DaySummary.makeSchedule(s)).map(\.event.id), ["m", "t1"])
+        XCTAssertEqual(s.extraTasks.map(\.event.id).sorted(), ["t2", "t3"])
+        XCTAssertEqual(s.listedItems.map(\.event.id).sorted(), ["h", "m", "t1", "t2", "t3"])
+        XCTAssertEqual(Set(s.listedItems.map(\.event.id)).count, s.listedItems.count)
+        XCTAssertFalse(s.isEmpty)
+    }
+
+    func testEmptyDayAndDurationText() {
+        XCTAssertTrue(make([]).isEmpty)
+        XCTAssertEqual(DurationText.format(minutes: 270), "4 h 30 min")
+        XCTAssertEqual(DurationText.format(minutes: 180), "3 h")
+        XCTAssertEqual(DurationText.format(minutes: 45), "45 min")
+        XCTAssertEqual(DurationText.format(minutes: 0), "0 min")
+    }
+}
+
+private extension DaySummary {
+    static func makeSchedule(_ s: DaySummary) -> DaySummary {
+        DaySummary(day: s.day, allDay: s.allDay, timed: s.schedule, tasks: s.tasks, byCalendar: s.byCalendar,
+                   busyMinutes: s.busyMinutes, freeWorkMinutes: s.freeWorkMinutes, eventCount: s.eventCount,
+                   taskCount: s.taskCount)
+    }
+}
