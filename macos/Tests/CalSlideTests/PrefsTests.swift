@@ -241,4 +241,49 @@ final class PrefsTests: XCTestCase {
         prefs.span = TimeSpan(start: 10, dayCount: 7)
         XCTAssertEqual(prefs.initialSpan(indexer: indexer, today: today), TimeSpan(start: 10, dayCount: 7))
     }
+
+    // MARK: Highlights (0.3.0)
+
+    private func highlight(_ label: String, _ from: String, _ to: String, _ color: HighlightColor = .blue) -> Highlight {
+        Highlight(label: label, color: color, start: CalendarDate(string: from)!, end: CalendarDate(string: to)!)
+    }
+
+    func testHighlightsDefaultToNoneAndSurviveARelaunch() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertTrue(prefs.highlights.isEmpty)
+        let a = highlight("Trip", "2026-12-24", "2026-12-28", .teal)
+        let b = highlight("Birthday", "2026-12-09", "2026-12-09", .pink)
+        prefs.addHighlight(a)
+        prefs.addHighlight(b)
+        XCTAssertEqual(Prefs(defaults: defaults, reduceMotion: false).highlights, [a, b], "creation order is kept")
+        // The stored value is the JSON file format under its own key.
+        let text = String(decoding: defaults.data(forKey: "calslide.highlights") ?? Data(), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"2026-12-24\"") && text.contains("\"teal\""))
+    }
+
+    func testUpdateAndRemoveHighlight() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        var a = highlight("Trip", "2026-12-24", "2026-12-28")
+        prefs.addHighlight(a)
+        a.label = "Holiday"
+        prefs.updateHighlight(a)
+        XCTAssertEqual(prefs.highlights.map(\.label), ["Holiday"])
+        prefs.updateHighlight(highlight("Ghost", "2026-01-01", "2026-01-01"))  // unknown id: ignored
+        XCTAssertEqual(prefs.highlights.count, 1)
+        prefs.removeHighlight(id: a.id)
+        XCTAssertTrue(prefs.highlights.isEmpty)
+        XCTAssertTrue(Prefs(defaults: defaults, reduceMotion: false).highlights.isEmpty)
+    }
+
+    func testHighlightsAreSanitizedOnTheWayIn() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        prefs.addHighlight(highlight(" x ", "2026-12-10", "2026-12-01"))
+        XCTAssertEqual(prefs.highlights.first?.label, "x")
+        XCTAssertEqual(prefs.highlights.first?.start, CalendarDate(string: "2026-12-01"))
+    }
+
+    func testGarbageHighlightsReadAsNone() {
+        defaults.set(Data("not json".utf8), forKey: "calslide.highlights")
+        XCTAssertTrue(Prefs(defaults: defaults, reduceMotion: false).highlights.isEmpty)
+    }
 }

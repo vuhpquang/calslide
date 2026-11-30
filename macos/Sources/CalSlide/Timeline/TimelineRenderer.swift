@@ -11,6 +11,7 @@ import CoreText
 struct EventPaint: @unchecked Sendable {
     /// The calendar colour: stripes and stacked ticks.
     let solid: CGColor
+    private let solidDark: CGColor
     private let fills: (light: CGColor, dark: CGColor)
     private let ticks: (light: CGColor, dark: CGColor)
 
@@ -20,13 +21,22 @@ struct EventPaint: @unchecked Sendable {
     /// pre-composited like the rest, so a dimmed fill is opaque too.
     @MainActor
     init(_ color: CGColor, emphasis: CGFloat = 1) {
-        solid = emphasis < 1 ? (color.copy(alpha: color.alpha * emphasis) ?? color) : color
-        let canvas = Theme.canvasColors
-        fills = (Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: false) * emphasis) ?? color, canvas.light),
-                 Theme.over(color.copy(alpha: Theme.eventFillAlpha(dark: true) * emphasis) ?? color, canvas.dark))
-        ticks = (color.copy(alpha: Theme.eventTickAlpha(dark: false) * emphasis) ?? color,
-                 color.copy(alpha: Theme.eventTickAlpha(dark: true) * emphasis) ?? color)
+        self.init(light: color, dark: color, emphasis: emphasis)
     }
+
+    /// One colour per appearance (a highlight's tokens differ between Light and Dark).
+    @MainActor
+    init(light: CGColor, dark: CGColor, emphasis: CGFloat = 1) {
+        solid = emphasis < 1 ? (light.copy(alpha: light.alpha * emphasis) ?? light) : light
+        solidDark = emphasis < 1 ? (dark.copy(alpha: dark.alpha * emphasis) ?? dark) : dark
+        let canvas = Theme.canvasColors
+        fills = (Theme.over(light.copy(alpha: Theme.eventFillAlpha(dark: false) * emphasis) ?? light, canvas.light),
+                 Theme.over(dark.copy(alpha: Theme.eventFillAlpha(dark: true) * emphasis) ?? dark, canvas.dark))
+        ticks = (light.copy(alpha: Theme.eventTickAlpha(dark: false) * emphasis) ?? light,
+                 dark.copy(alpha: Theme.eventTickAlpha(dark: true) * emphasis) ?? dark)
+    }
+
+    func solid(dark: Bool) -> CGColor { dark ? solidDark : solid }
 
     /// The tinted fill of an event row/block (`Theme.eventFill`).
     func fill(dark: Bool) -> CGColor { dark ? fills.dark : fills.light }
@@ -78,6 +88,8 @@ struct AllDayItem: Sendable {
     let lastDay: Int
     let row: Int
     var isDone = false
+    /// A highlight's label pill: no hit region, a leading stripe in its colour.
+    var isHighlight = false
 }
 
 /// Today's highlight parts (Settings → Appearance). With all off, today is only its date in the accent.
@@ -144,6 +156,10 @@ struct TimelineFrame {
     var offHours: [Range<Int>] = []
     /// Set by the canvas: the pointer is in the hour gutter or a handle is being dragged (time slots on).
     var showHourHandles = false
+    /// The tint colour of each visible highlighted day (the most recently made highlight wins).
+    var tints: [Int: HighlightColor] = [:]
+    /// The days a header drag is selecting.
+    var selection: ClosedRange<Int>?
 }
 
 // MARK: Palette (resolved once per appearance)
@@ -161,6 +177,22 @@ struct TimelinePalette {
     let outsideText: CGColor
     /// The title of a done task: secondary text made readable (≥ 4.5:1) on its dimmed fill, whatever the colour.
     let doneText: CGColor
+    /// Highlight tints, opaque and pre-composited over each surface a day can have.
+    private let tints: [TintKey: CGColor]
+    /// The accent selection wash (a drag across day headers).
+    let selectionWash: CGColor
+
+    private struct TintKey: Hashable {
+        let color: HighlightColor
+        let base: TintBase
+    }
+
+    enum TintBase: CaseIterable { case canvas, weekend, today, todayWeekend }
+
+    /// A highlighted day's fill over `base` (opaque).
+    func tint(_ color: HighlightColor, over base: TintBase) -> CGColor {
+        tints[TintKey(color: color, base: base)] ?? canvas
+    }
 
     /// Resolves the tokens under `appearance` (dynamic colours need the drawing appearance set).
     @MainActor
@@ -173,7 +205,16 @@ struct TimelinePalette {
             let weekend = Theme.over(Theme.weekend.cgColor, canvas)
             let wash = accent.copy(alpha: Theme.todayWashAlpha(dark: dark)) ?? accent
             let todayWash = Theme.over(wash, canvas), todayWashWeekend = Theme.over(wash, weekend)
-            let surfaces = [canvas, weekend, todayWash, todayWashWeekend, Theme.card.cgColor]
+            // Highlight tints over every surface: text has to stay readable on all of them.
+            var tints: [TintKey: CGColor] = [:]
+            let bases: [(TintBase, CGColor)] = [(.canvas, canvas), (.weekend, weekend), (.today, todayWash),
+                                                (.todayWeekend, todayWashWeekend)]
+            for color in HighlightColor.allCases {
+                let mark = Theme.highlightColor(color, dark: dark).cgColor
+                let wash = mark.copy(alpha: Theme.highlightTintAlpha(dark: dark)) ?? mark
+                for (base, under) in bases { tints[TintKey(color: color, base: base)] = Theme.over(wash, under) }
+            }
+            let surfaces = ([canvas, weekend, todayWash, todayWashWeekend, Theme.card.cgColor] + tints.values)
                 .compactMap { NSColor(cgColor: $0) }
             let secondary = Theme.readableText(.secondaryLabelColor, on: surfaces)
             var tertiary = Theme.readableText(.tertiaryLabelColor, on: surfaces)
@@ -191,7 +232,9 @@ struct TimelinePalette {
                 accentText: Theme.accentText.cgColor,
                 outsideText: Theme.readableText(.tertiaryLabelColor, on: surfaces + outside).cgColor,
                 doneText: Theme.readableText(.secondaryLabelColor, on: surfaces
-                    + Theme.doneSurfaces(canvas: NSColor(cgColor: canvas) ?? .white, dark: dark)).cgColor)
+                    + Theme.doneSurfaces(canvas: NSColor(cgColor: canvas) ?? .white, dark: dark)).cgColor,
+                tints: tints,
+                selectionWash: accent.copy(alpha: dark ? 0.22 : 0.14) ?? accent)
         }
         return palette!
     }
@@ -344,6 +387,18 @@ final class TimelineRenderer {
             ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
         }
 
+        // Highlighted days: the tint over whatever the day already shows (weekend wash, today's background).
+        if !frame.tints.isEmpty {
+            for c in frame.columns {
+                guard let color = frame.tints[c.day] else { continue }
+                let dayOff = frame.shadeWeekends && frame.headers[c.day]?.isDayOff == true
+                let isToday = c.day == frame.today && frame.todayStyle.background
+                    && DetailLevel.forColumnWidth(c.width) > .density
+                ctx.setFillColor(p.tint(color, over: Self.tintBase(dayOff: dayOff, today: isToday)))
+                ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
+            }
+        }
+
         // Off-hours wash (time slots): the hours outside working time on work days, in the days-off colour.
         // From the header's edge to the first hour and from the last hour to the bottom, so no seam shows.
         if frame.timeSlots, !frame.offHours.isEmpty {
@@ -358,7 +413,12 @@ final class TimelineRenderer {
             for c in frame.columns {
                 guard DetailLevel.forColumnWidth(c.width) > .density, let h = frame.headers[c.day], !h.isDayOff
                 else { continue }
-                ctx.setFillColor(c.day == frame.today && frame.todayStyle.background ? p.todayWashWeekend : p.weekend)
+                let isToday = c.day == frame.today && frame.todayStyle.background
+                if let color = frame.tints[c.day] {
+                    ctx.setFillColor(p.tint(color, over: isToday ? .todayWeekend : .weekend))
+                } else {
+                    ctx.setFillColor(isToday ? p.todayWashWeekend : p.weekend)
+                }
                 for r in frame.offHours {
                     let y0 = washY(r.lowerBound), y1 = washY(r.upperBound)
                     if y1 > y0 { ctx.fill(CGRect(x: c.x, y: y0, width: c.width, height: y1 - y0)) }
@@ -452,7 +512,34 @@ final class TimelineRenderer {
                 ctx.fillEllipse(in: CGRect(x: c.x + Theme.Size.gridLine - r, y: y - r, width: 2 * r, height: 2 * r))
             }
         }
+        drawSelection(frame, p, ctx)
         return hits
+    }
+
+    /// Which opaque surface a tint is composited over.
+    static func tintBase(dayOff: Bool, today: Bool) -> TimelinePalette.TintBase {
+        switch (dayOff, today) {
+        case (false, false): .canvas
+        case (true, false): .weekend
+        case (false, true): .today
+        case (true, true): .todayWeekend
+        }
+    }
+
+    /// The days a header drag is selecting: an accent wash down their columns and an outline around them.
+    private func drawSelection(_ frame: TimelineFrame, _ p: TimelinePalette, _ ctx: CGContext) {
+        guard let selection = frame.selection else { return }
+        let columns = frame.columns.filter { selection.contains($0.day) }
+        guard let first = columns.first, let last = columns.last else { return }
+        ctx.setFillColor(p.selectionWash)
+        for c in columns { ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: frame.size.height)) }
+        let rect = CGRect(x: first.x, y: 0, width: last.x + last.width - first.x, height: frame.size.height)
+        let half = Theme.Size.todayBorder / 2
+        ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: half, dy: half), cornerWidth: Theme.Radius.card,
+                           cornerHeight: Theme.Radius.card, transform: nil))
+        ctx.setStrokeColor(p.accent)
+        ctx.setLineWidth(Theme.Size.todayBorder)
+        ctx.strokePath()
     }
 
     // MARK: Header
@@ -843,12 +930,22 @@ final class TimelineRenderer {
                            cornerHeight: Theme.Radius.allDay, transform: nil))
         ctx.setFillColor(bar.paint.fill(dark: p.isDark))
         ctx.fillPath()
+        var textInset = Theme.Row.allDayTextInset
+        if bar.isHighlight {
+            // A highlight's pill: a stripe in its colour tells it from an event.
+            let stripe = CGRect(x: x, y: y, width: min(Theme.Size.eventStripe, w), height: Theme.Size.allDayBar)
+            let sr = min(stripe.width / 2, stripe.height / 2)
+            ctx.addPath(CGPath(roundedRect: stripe, cornerWidth: sr, cornerHeight: sr, transform: nil))
+            ctx.setFillColor(bar.paint.solid(dark: p.isDark))
+            ctx.fillPath()
+            textInset += Theme.Size.eventStripe
+        }
         if w >= Theme.Row.textMinWidth {
-            put(bar.title, .captionStrong, x: x + Theme.Row.allDayTextInset, baseline: centredBaseline(rect, .captionStrong),
-                maxWidth: w - 2 * Theme.Row.allDayTextInset, bar.isDone ? p.doneText : p.label, ctx,
+            put(bar.title, .captionStrong, x: x + textInset, baseline: centredBaseline(rect, .captionStrong),
+                maxWidth: w - textInset - Theme.Row.allDayTextInset, bar.isDone ? p.doneText : p.label, ctx,
                 strike: bar.isDone)
         }
-        hits.append(HitRegion(rect: rect, eventID: bar.id))
+        if !bar.isHighlight { hits.append(HitRegion(rect: rect, eventID: bar.id)) }
     }
 
     func fillEvent(_ rect: CGRect, paint: EventPaint, dark: Bool, _ ctx: CGContext) {

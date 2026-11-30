@@ -19,6 +19,16 @@ enum Bench {
         let model = env.timeline
         let month = TimeSpan.month(containing: model.today, indexer: env.indexer)
         model.span = month
+        // 50 highlights over the year (1–5 days each, the first few around the month), so the tint, the pills
+        // and the band marks are part of every frame measured below.
+        let today = model.today
+        for i in 0..<50 {
+            let start = today - 20 + i * 7 + (i % 3)
+            let color = HighlightColor.allCases[i % HighlightColor.allCases.count]
+            env.prefs.addHighlight(Highlight(label: i % 4 == 3 ? "" : "Highlight \(i)", color: color,
+                                             start: CalendarDate(day: start, indexer: env.indexer),
+                                             end: CalendarDate(day: start + i % 5, indexer: env.indexer)))
+        }
         await env.store.waitForLoads()
 
         let size = CGSize(width: Snapshot.contentSize.width, height: Snapshot.contentSize.height - Theme.Size.overview)
@@ -31,9 +41,10 @@ enum Bench {
         ctx.translateBy(x: 0, y: size.height * CGFloat(scale))
         ctx.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
 
-        for view in [ViewMode.timeline, .tiles] {
+        let year = TimeSpan(start: Double(today - 120), dayCount: 366)
+        for (view, wide) in [(ViewMode.timeline, false), (.tiles, false), (.timeline, true)] {
             model.setView(view)
-            model.span = month
+            model.span = wide ? year : month
             await env.store.waitForLoads()
             let canvas = view == .tiles
                 ? TilesCanvas(model: model, store: env.store, prefs: env.prefs)
@@ -54,7 +65,8 @@ enum Bench {
                             model.pose(focus: along.truncatingRemainder(dividingBy: 7), row: (along / 7).rounded(.down) + 0.5,
                                        progress: 1)
                         } else {
-                            model.pose(focus: month.start + f * month.dayCount, progress: 1)
+                            let range = wide ? year : month
+                            model.pose(focus: range.start + f * range.dayCount, progress: 1)
                         }
                         let t0 = CACurrentMediaTime()
                         canvas.render(in: ctx)
@@ -71,7 +83,7 @@ enum Bench {
                 times.sort()
                 builds.sort()
                 print(String(format: "bench %@ %@: %d frames, p50 %.2f ms, p95 %.2f ms, max %.2f ms (frame build p50 %.2f ms)",
-                             view.rawValue, name, times.count, percentile(times, 0.5), percentile(times, 0.95),
+                             wide ? "year" : view.rawValue, name, times.count, percentile(times, 0.5), percentile(times, 0.95),
                              times.last ?? 0, percentile(builds, 0.5)))
             }
         }

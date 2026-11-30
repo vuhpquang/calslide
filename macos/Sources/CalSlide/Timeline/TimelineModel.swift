@@ -6,6 +6,7 @@
 import CalSlideCore
 import Foundation
 import Observation
+import os
 
 enum TimelineKey: Sendable {
     case left, right, today, zoomIn, zoomOut, escape
@@ -95,6 +96,14 @@ final class TimelineModel {
     private(set) var hoverCardDay: Int?
     /// Click mode: the day opened by a click.
     private(set) var openDay: Int?
+
+    /// Days being selected by a drag across the day headers (Timeline) or date labels (Tiles), shown live in
+    /// the accent; it stays until the highlight editor it opened closes.
+    private(set) var selection: ClosedRange<Int>?
+    @ObservationIgnored private var selectionAnchor: Int?
+
+    /// Opens the day summary for `day`. Task 3 sets this; until then the request is only logged.
+    @ObservationIgnored var onShowDaySummary: ((Int) -> Void)?
 
     /// Canvas size the last input was measured against.
     @ObservationIgnored var width: Double = 0
@@ -431,6 +440,43 @@ final class TimelineModel {
         let f = min(max(fraction, 0), 1 - 0.5 / days)
         span = TimeSpan(start: first + f * days - span.dayCount / 2, dayCount: span.dayCount)
         closeCards()
+    }
+
+    // MARK: Day selection and the day summary hook
+
+    /// A drag across day headers starts on `day`.
+    func beginSelection(day: Int) {
+        selectionAnchor = day
+        selection = day...day
+    }
+
+    /// The drag reached `day`: the selection is the days between it and where the drag began.
+    func extendSelection(to day: Int) {
+        guard let anchor = selectionAnchor else { return }
+        let range = min(anchor, day)...max(anchor, day)
+        if selection != range { selection = range }
+    }
+
+    /// The drag ended. Returns the selected days (the selection itself stays shown until `clearSelection`).
+    @discardableResult
+    func endSelection() -> ClosedRange<Int>? {
+        selectionAnchor = nil
+        return selection
+    }
+
+    func clearSelection() {
+        selectionAnchor = nil
+        if selection != nil { selection = nil }
+    }
+
+    /// Show the summary of `day` (context menu now; the other gestures in Task 3).
+    func showDaySummary(day: Int) {
+        guard let onShowDaySummary else {
+            Logger(subsystem: "com.vuhpquang.calslide", category: "daysummary")
+                .info("showDaySummary(day: \(day)) has no handler yet")
+            return
+        }
+        onShowDaySummary(day)
     }
 
     func setInteraction(_ interaction: Interaction) {

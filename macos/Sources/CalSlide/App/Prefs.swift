@@ -85,6 +85,8 @@ final class Prefs {
         static let zentask = "calslide.zentask"
         static let showOverview = "calslide.showOverview"
         static let launchShows = "calslide.launchShows"
+        /// JSON array of `Highlight` (a file format: fields are added, never renamed).
+        static let highlights = "calslide.highlights"
         /// The selected Settings pane (stored by `@AppStorage` in `CalSlideApp`).
         static let settingsPane = "calslide.settings.pane"
     }
@@ -190,6 +192,27 @@ final class Prefs {
     var showOverview: Bool { didSet { defaults.set(showOverview, forKey: Key.showOverview) } }
     var launchShows: LaunchShows { didSet { defaults.set(launchShows.rawValue, forKey: Key.launchShows) } }
 
+    /// The user's highlighted days, in creation order (the last one covering a day gives its tint). CalSlide's
+    /// own data: never written to a calendar.
+    private(set) var highlights: [Highlight] {
+        didSet { defaults.set(Highlights.encode(highlights), forKey: Key.highlights) }
+    }
+
+    /// Adds `highlight` (sanitized) at the end.
+    func addHighlight(_ highlight: Highlight) {
+        highlights.append(highlight.sanitized())
+    }
+
+    /// Replaces the highlight with the same id (sanitized); unknown ids are ignored.
+    func updateHighlight(_ highlight: Highlight) {
+        guard let i = highlights.firstIndex(where: { $0.id == highlight.id }) else { return }
+        highlights[i] = highlight.sanitized()
+    }
+
+    func removeHighlight(id: UUID) {
+        highlights.removeAll { $0.id == id }
+    }
+
     init(defaults: UserDefaults,
          reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         self.defaults = defaults
@@ -228,6 +251,7 @@ final class Prefs {
         zentask = defaults.object(forKey: Key.zentask) as? Bool ?? true
         showOverview = defaults.object(forKey: Key.showOverview) as? Bool ?? true
         launchShows = defaults.string(forKey: Key.launchShows).flatMap(LaunchShows.init(rawValue:)) ?? .lastPlace
+        highlights = defaults.data(forKey: Key.highlights).map(Highlights.decode) ?? []
         Theme.setAccent(AccentChoice.parse(accent))
     }
 

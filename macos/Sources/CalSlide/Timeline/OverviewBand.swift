@@ -16,6 +16,9 @@ final class OverviewBand: NSView {
     private var cacheKey: (year: Int, revision: Int)?
     private var busy: [Double] = []
     private var allDay: [CGColor?] = []
+    /// The user's highlights as last drawn and the lookup built from them.
+    private var highlightList: [Highlight] = []
+    private var highlightIndex = HighlightIndex.empty
     /// The year a drag started in, so the band doesn't switch years under the pointer.
     private var dragYear: Int?
     private var cachedPalette: (name: NSAppearance.Name, accent: AccentChoice, palette: TimelinePalette)?
@@ -74,6 +77,7 @@ final class OverviewBand: NSView {
             _ = model.visibleSpan
             _ = calendars.revision
             _ = model.prefs.accent
+            _ = model.prefs.highlights
         } onChange: { [weak self] in
             MainActor.assumeIsolated {
                 self?.observing = false
@@ -119,6 +123,23 @@ final class OverviewBand: NSView {
         let barsBottom = h - Theme.Overview.barsBottomInset
         let maxBar = barsBottom - barsTop - Theme.Overview.allDayMarkBottom
 
+        // Highlighted days: a wash behind the bars with a solid cap, in the highlight's colour.
+        if model.prefs.highlights != highlightList {
+            highlightList = model.prefs.highlights
+            highlightIndex = HighlightIndex(highlightList, indexer: model.indexer)
+        }
+        if !highlightIndex.isEmpty {
+            let top = barsTop, height = barsBottom - barsTop + Theme.Overview.allDayMarkBottom
+            for i in 0..<n {
+                guard let color = highlightIndex.tint(on: first + i) else { continue }
+                let mark = Theme.highlightColor(color, dark: p.isDark).cgColor
+                let x = inset + CGFloat(i) * k, width = max(k, Theme.Overview.minBarWidth)
+                ctx.setFillColor(Theme.over(mark.copy(alpha: Theme.highlightBandAlpha(dark: p.isDark)) ?? mark, p.canvas))
+                ctx.fill(CGRect(x: x, y: top, width: width, height: height))
+                ctx.setFillColor(mark)
+                ctx.fill(CGRect(x: x, y: top, width: width, height: Theme.Overview.highlightCap))
+            }
+        }
         // Bars, one per day.
         for i in 0..<n where busy[i] > 0 {
             let b = min(busy[i] / Theme.Overview.busyFull, 1)

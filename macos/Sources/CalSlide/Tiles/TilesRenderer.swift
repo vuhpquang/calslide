@@ -32,6 +32,10 @@ struct TilesFrame {
     var offHours: [Range<Int>] = []
     /// Set by the canvas: the pointer is in the open tile's hour gutter or a handle is being dragged.
     var showHourHandles = false
+    /// The tint colour of each visible highlighted day.
+    var tints: [Int: HighlightColor] = [:]
+    /// The days a drag across date labels is selecting.
+    var selection: ClosedRange<Int>?
 }
 
 extension TimelineRenderer {
@@ -41,7 +45,12 @@ extension TimelineRenderer {
                               _ p: TimelinePalette, _ ctx: CGContext) {
         guard !frame.offHours.isEmpty else { return }
         let lower = Double(frame.hours.lowerBound), span = Double(max(frame.hours.upperBound - frame.hours.lowerBound, 1))
-        ctx.setFillColor(t.day == frame.today && frame.todayStyle.background ? p.todayWashWeekend : p.weekend)
+        let isToday = t.day == frame.today && frame.todayStyle.background
+        if let color = frame.tints[t.day] {
+            ctx.setFillColor(p.tint(color, over: isToday ? .todayWeekend : .weekend))
+        } else {
+            ctx.setFillColor(isToday ? p.todayWashWeekend : p.weekend)
+        }
         for r in frame.offHours {
             let f0 = max((Double(r.lowerBound) / 60 - lower) / span, 0)
             let f1 = min((Double(r.upperBound) / 60 - lower) / span, 1)
@@ -75,6 +84,15 @@ extension TimelineRenderer {
         if frame.todayStyle.background, let t = todayTile {
             let weekend = frame.shadeWeekends && frame.headers[t.day]?.isDayOff == true
             ctx.setFillColor(weekend ? p.todayWashWeekend : p.todayWash)
+            ctx.fill(t.rect)
+        }
+
+        // Highlighted days: the tint over the weekend wash / today's background they already have.
+        for t in frame.tiles {
+            guard let color = frame.tints[t.day] else { continue }
+            let dayOff = frame.shadeWeekends && frame.headers[t.day]?.isDayOff == true
+            let isToday = t.day == frame.today && frame.todayStyle.background
+            ctx.setFillColor(p.tint(color, over: Self.tintBase(dayOff: dayOff, today: isToday)))
             ctx.fill(t.rect)
         }
 
@@ -186,6 +204,18 @@ extension TimelineRenderer {
         }
         if frame.showHourHandles, let area = hourArea {
             drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, p, ctx)
+        }
+        if let selection = frame.selection {
+            let half = Theme.Size.todayBorder / 2
+            for t in frame.tiles where selection.contains(t.day) {
+                ctx.setFillColor(p.selectionWash)
+                ctx.fill(t.rect)
+                ctx.addPath(CGPath(roundedRect: t.rect.insetBy(dx: half, dy: half), cornerWidth: Theme.Radius.card,
+                                   cornerHeight: Theme.Radius.card, transform: nil))
+                ctx.setStrokeColor(p.accent)
+                ctx.setLineWidth(Theme.Size.todayBorder)
+                ctx.strokePath()
+            }
         }
         return hits
     }

@@ -234,6 +234,17 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   Then Show year overview. The first row is Appearance: a segmented System / Light / Dark that sets the
   appearance of every window at once. Stock grouped form, nothing restyled.
 
+### Highlighted days (0.3.0)
+
+The user's own marks on days. Nine preset colours (`Theme.highlightColor`, ≥ 3:1 on the canvas in both
+appearances). A highlighted day gets an opaque tint of its colour (10 % light / 16 % dark, composited over
+the day's own surface: canvas, days-off wash, today's background); the most recently made highlight wins the
+tint, every label shows. The label is a pill in the all-day area above the events' rows (a leading stripe in
+the colour tells it from an event; multi-day ones span their days). The year band gets a wash behind the
+bars with a 2 pt solid cap. A drag across day headers (Timeline) or tile date lines (Tiles) selects days with
+an accent wash and outline while the editor popover is open. The editor is stock controls: label field,
+nine swatches, From / To date fields, Cancel (leading) / Save.
+
 ## 6. Layout and density
 
 - **Window:** default 1180 × 720, minimum 720 × 480.

@@ -1,6 +1,7 @@
 // DesignSystem/Theme.swift — CalSlide's design tokens (DESIGN.md §3). Views and the canvas take every
 // colour, spacing, radius, size and duration from here; a new value means a new token.
 import AppKit
+import CalSlideCore
 import SwiftUI
 
 enum Theme {
@@ -45,6 +46,29 @@ enum Theme {
     static let weekend = NSColor(name: "calslide.weekend") { appearance in
         isDark(appearance) ? NSColor(white: 1, alpha: 0.03) : NSColor(white: 0, alpha: 0.05)
     }
+
+    /// A highlight preset's colour (chosen for ≥ 3:1 against the canvas in both appearances, as marks need). The
+    /// tint, the label pill and the year band are all made from it.
+    static func highlightColor(_ color: HighlightColor, dark: Bool) -> NSColor {
+        let pair: (UInt32, UInt32)
+        switch color {
+        case .red: pair = (0xD32F2F, 0xFF6B6B)
+        case .orange: pair = (0xC25100, 0xFFA040)
+        case .yellow: pair = (0x9A6B00, 0xFFD54F)
+        case .green: pair = (0x2E7D32, 0x66BB6A)
+        case .teal: pair = (0x00796B, 0x4DB6AC)
+        case .blue: pair = (0x1976D2, 0x64B5F6)
+        case .purple: pair = (0x7B1FA2, 0xBA68C8)
+        case .pink: pair = (0xC2185B, 0xF06292)
+        case .gray: pair = (0x757575, 0x9E9E9E)
+        }
+        return rgb(dark ? pair.1 : pair.0)
+    }
+
+    /// A highlighted day's tint: the colour at this alpha over the day's surface (pre-composited, opaque).
+    static func highlightTintAlpha(dark: Bool) -> CGFloat { dark ? 0.16 : 0.10 }
+    /// The wash behind a highlighted day's bar in the year band.
+    static func highlightBandAlpha(dark: Bool) -> CGFloat { dark ? 0.30 : 0.22 }
 
     /// The canvas behind the day columns.
     static let canvas = NSColor.textBackgroundColor
@@ -194,6 +218,10 @@ enum Theme {
         /// Width of the Click-mode hover card and the details popover.
         static let hoverCard: CGFloat = 260
         static let detailPopover: CGFloat = 320
+        /// The highlight editor popover.
+        static let highlightEditor: CGFloat = 300
+        /// Settings → Highlights: the list's least height.
+        static let highlightList: CGFloat = 180
         static let detailNotesMaxLines = 8
         /// Events listed in a hover card before "N more".
         static let hoverCardMaxEvents = 9
@@ -322,6 +350,8 @@ enum Theme {
         /// Month labels may use about this many days of width.
         static let monthLabelDays: CGFloat = 28
         static let nowTick: CGFloat = 1.5
+        /// The solid cap on a highlighted day in the band.
+        static let highlightCap: CGFloat = 2
     }
 
     /// Tiles: one month as weeks × 7 under a strip of weekday names.

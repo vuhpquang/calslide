@@ -68,6 +68,17 @@ public struct CalendarDate: Hashable, Comparable, Sendable, Codable {
         return indexer.index(of: date ?? indexer.startOfDay(0))
     }
 
+    /// Noon of this date in the indexer's zone (for date pickers and anything that needs an instant).
+    public func date(indexer: DayIndexer) -> Date {
+        Self.gregorian(indexer).date(from: DateComponents(year: year, month: month, day: day, hour: 12))
+            ?? indexer.startOfDay(0)
+    }
+
+    /// The date `date` falls on in the indexer's zone.
+    public init(date: Date, indexer: DayIndexer) {
+        self.init(day: indexer.index(of: date), indexer: indexer)
+    }
+
     private static func gregorian(_ indexer: DayIndexer) -> Calendar {
         zoneCalendars.get(indexer.calendar.timeZone)
     }
@@ -209,4 +220,35 @@ public struct HighlightIndex: Sendable {
 
     public func highlights(on day: Int) -> [Highlight] { byDay[day] ?? [] }
     public func tint(on day: Int) -> HighlightColor? { byDay[day]?.last?.color }
+}
+
+/// A highlight's label pill in the all-day area: the days it spans on screen and the row it sits in.
+public struct HighlightBar: Equatable, Sendable {
+    public let highlight: Highlight
+    public let firstDay: Int
+    public let lastDay: Int
+    public let row: Int
+}
+
+extension Highlights {
+    /// Rows for the label pills of the highlights that have a label, clipped to `visible`, packed first-fit in
+    /// start order (a multi-day highlight spans its days; overlapping ones go in separate rows).
+    public static func bars(_ highlights: [Highlight], visible: ClosedRange<Int>, indexer: DayIndexer) -> [HighlightBar] {
+        var items: [(h: Highlight, range: ClosedRange<Int>)] = []
+        for h in highlights where !h.label.isEmpty {
+            let r = h.sanitized().dayRange(indexer: indexer)
+            guard r.upperBound >= visible.lowerBound, r.lowerBound <= visible.upperBound else { continue }
+            items.append((h, max(r.lowerBound, visible.lowerBound)...min(r.upperBound, visible.upperBound)))
+        }
+        items.sort { $0.range.lowerBound != $1.range.lowerBound ? $0.range.lowerBound < $1.range.lowerBound
+            : $0.range.count > $1.range.count }
+        var rowEnds: [Int] = []
+        var out: [HighlightBar] = []
+        for item in items {
+            let row = rowEnds.firstIndex { $0 < item.range.lowerBound } ?? rowEnds.count
+            if row == rowEnds.count { rowEnds.append(item.range.upperBound) } else { rowEnds[row] = item.range.upperBound }
+            out.append(HighlightBar(highlight: item.h, firstDay: item.range.lowerBound, lastDay: item.range.upperBound, row: row))
+        }
+        return out
+    }
 }

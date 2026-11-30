@@ -62,6 +62,9 @@ enum CalSlideSettings {
             SettingsKit.SettingsPane(id: "calendars", title: String(localized: "Calendars"), systemImage: "calendar") {
                 CalendarsPane(env: env)
             },
+            SettingsKit.SettingsPane(id: "highlights", title: String(localized: "Highlights"), systemImage: "highlighter") {
+                HighlightsPane(env: env)
+            },
         ]
     }
 }

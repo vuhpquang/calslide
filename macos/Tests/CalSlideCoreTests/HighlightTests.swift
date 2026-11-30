@@ -162,3 +162,28 @@ extension HighlightTests {
         XCTAssertTrue(index.highlights(on: r.lowerBound - 1).isEmpty)
     }
 }
+
+extension HighlightTests {
+    func testDateConversionsRoundTrip() {
+        for tz in ["America/Santiago", "Asia/Ho_Chi_Minh", "Pacific/Auckland"] {
+            let ix = makeIndexer(tz)
+            let d = cd("2026-09-06")
+            XCTAssertEqual(CalendarDate(date: d.date(indexer: ix), indexer: ix), d, tz)
+        }
+    }
+
+    func testBarsPackOverlapsAndSkipUnlabelled() {
+        let ix = makeIndexer("Asia/Ho_Chi_Minh")
+        let a = Highlight(label: "a", color: .red, start: cd("2026-12-01"), end: cd("2026-12-05"))
+        let b = Highlight(label: "b", color: .blue, start: cd("2026-12-04"), end: cd("2026-12-06"))
+        let c = Highlight(label: "c", color: .green, start: cd("2026-12-06"), end: cd("2026-12-08"))
+        let none = Highlight(label: "", color: .pink, start: cd("2026-12-01"), end: cd("2026-12-02"))
+        let far = Highlight(label: "far", color: .gray, start: cd("2027-03-01"), end: cd("2027-03-02"))
+        let visible = cd("2026-12-03").dayIndex(indexer: ix)...cd("2026-12-31").dayIndex(indexer: ix)
+        let bars = Highlights.bars([a, b, c, none, far], visible: visible, indexer: ix)
+        XCTAssertEqual(bars.map(\.highlight.label), ["a", "b", "c"])
+        XCTAssertEqual(bars.map(\.row), [0, 1, 0])  // c starts after a ends: row 0 again
+        XCTAssertEqual(bars[0].firstDay, visible.lowerBound, "clipped to the visible days")
+        XCTAssertEqual(bars[0].lastDay, cd("2026-12-05").dayIndex(indexer: ix))
+    }
+}

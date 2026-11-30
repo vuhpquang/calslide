@@ -15,6 +15,9 @@ class TimelineCanvas: NSView {
     let renderer = TimelineRenderer()
     let hoverCard = HoverCardController()
     let details = EventDetailPopover()
+    let highlightEditor = HighlightEditorController()
+    /// A drag across day headers / date labels is selecting days (the model holds the range).
+    var selecting = false
 
     /// Last pointer position inside the view (nil when outside).
     var pointer: CGPoint?
@@ -168,6 +171,8 @@ class TimelineCanvas: NSView {
             _ = prefs.shadeOffHours
             _ = prefs.firstWeekday
             _ = prefs.timeFormat
+            _ = prefs.highlights
+            _ = model.selection
         } onChange: { [weak self] in
             MainActor.assumeIsolated {
                 self?.stateDirty = true

@@ -607,4 +607,32 @@ final class TimelineModelTests: XCTestCase {
         prefs.firstWeekday = 0
         XCTAssertEqual(model.firstWeekday, indexer.firstWeekday)
     }
+
+    // MARK: Day selection and the summary hook (0.3.0)
+
+    func testSelectionFollowsTheDragBothWays() {
+        let model = evenModel()
+        XCTAssertNil(model.selection)
+        model.beginSelection(day: 9010)
+        XCTAssertEqual(model.selection, 9010...9010)
+        model.extendSelection(to: 9013)
+        XCTAssertEqual(model.selection, 9010...9013)
+        model.extendSelection(to: 9007)
+        XCTAssertEqual(model.selection, 9007...9010, "dragging back past the start selects the other way")
+        XCTAssertEqual(model.endSelection(), 9007...9010)
+        XCTAssertEqual(model.selection, 9007...9010, "stays shown until cleared")
+        model.extendSelection(to: 9020)  // no drag in progress any more
+        XCTAssertEqual(model.selection, 9007...9010)
+        model.clearSelection()
+        XCTAssertNil(model.selection)
+    }
+
+    func testShowDaySummaryCallsTheHook() {
+        let model = evenModel()
+        model.showDaySummary(day: 9005)  // no handler yet: only logged, must not crash
+        var asked: [Int] = []
+        model.onShowDaySummary = { asked.append($0) }
+        model.showDaySummary(day: 9006)
+        XCTAssertEqual(asked, [9006])
+    }
 }

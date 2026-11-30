@@ -35,6 +35,8 @@ p95 3.0 ms** (before 0.2.0:
 2.3 / 3.1 / 3.4 / 2.6 ms p95); the frame build is ~0.02 ms (everything
 per-day is cached per store revision). Tiles stacked costs most: ~35 tiles of text whose truncation
 changes as the slide resizes them (truncated lines are cached per 2 pt width bucket).
+0.3.0 with 50 highlights (tints, pills, band marks; the bench adds them): timeline stacked p95 3.0 ms, time
+slots 4.4 ms, tiles stacked 3.9 ms, tiles time slots 3.4 ms, year zoom stacked 3.9 ms / time slots 4.8 ms.
 What it cost before: translucent fills over full-height columns (the weekend wash) dominated at 6–7 ms
 p95; the palette now pre-composites it into an opaque colour. Event fills are opaque too (composited over the
 canvas), which took tiles stacked from 5.7 to 3.4 ms p95. Keep large fills opaque. The palette is
@@ -98,6 +100,16 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
   `EKEventStore`; that file may not contain `save(`, `remove(`, `commit(`, `reset(`, `saveCalendar`,
   `removeCalendar` or `requestWriteOnlyAccess` anywhere (comments included); elsewhere, lines mentioning a
   store may not call `.save(` / `.remove(` / `.commit(` / `.reset(` — name things so innocent code doesn't trip it.
+- Highlights (0.3.0): `calslide.highlights` = JSON array of `CalSlideCore/Highlight` (`id`, `label`, `color` preset
+  raw value, `start`/`end` as `yyyy-MM-dd` calendar dates, inclusive; a file format: add fields, never rename;
+  unknown colour → gray; ≤ 366 days; `Prefs.addHighlight/updateHighlight/removeHighlight` sanitize). Days are
+  mapped to indices through `HighlightIndex` (built once per highlight list in `TimelineData` / `OverviewBand`,
+  never per day per frame) and `Highlights.bars` packs the label pills (they sit above the events' all-day
+  rows, so `AllDayItem.isHighlight`, no hit region). Tint fills are opaque, pre-composited per surface in
+  `TimelinePalette.tint(_:over:)`. Right-click a day → Show Day Summary (calls `TimelineModel.showDaySummary`,
+  the hook Task 3 fills) / Highlight… / Edit / Remove; dragging across day headers (Timeline) or tile date
+  lines (Tiles) selects a range (`TimelineModel.selection`) and opens the editor popover
+  (`Timeline/HighlightEditor.swift`, also used in Settings → Highlights).
 - Calendar access granted (or withdrawn) in System Settings while the app runs: `EventKitSource` rechecks on
   `didBecomeActive`, recreates its `EKEventStore` on the grant and fires `onChange`; the store then queues
   every month a view asked for.

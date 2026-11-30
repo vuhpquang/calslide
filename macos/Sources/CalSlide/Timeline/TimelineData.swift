@@ -34,6 +34,11 @@ final class TimelineData {
     private var weekAllDay: [Int: (bars: [AllDayItem], rows: Int)] = [:]
     private var timeFormatter: DateFormatter
     private(set) var timeWidth: CGFloat = 0
+    /// The user's highlights as last read, and the day lookup built from them (rebuilt only when they change).
+    private var highlightList: [Highlight] = []
+    private var highlightIndex = HighlightIndex.empty
+    /// Highlight pills' paints by colour (built once per store revision, like the calendars').
+    private var highlightPaints: [HighlightColor: EventPaint] = [:]
 
     init(model: TimelineModel, store: CalendarStore, prefs: Prefs) {
         self.model = model
@@ -77,12 +82,25 @@ final class TimelineData {
             headerMap[c.day] = header(c.day)
         }
         let today = model.today
-        return TimelineFrame(size: size, columns: columns, today: today, nowFraction: slots ? nowFraction(today) : nil,
+        var tints: [Int: HighlightColor] = [:]
+        if !highlightIndex.isEmpty {
+            for c in columns { if let t = highlightIndex.tint(on: c.day) { tints[c.day] = t } }
+        }
+        var frame = TimelineFrame(size: size, columns: columns, today: today, nowFraction: slots ? nowFraction(today) : nil,
                              cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
                              headers: headerMap, days: days, allDay: allDay.bars, allDayRows: allDay.rows,
                              timeWidth: timeWidth, hourLabels: slots ? hourLabelStrings() : [:],
                              todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends,
                              offHours: offHours(slots: slots))
+        frame.tints = tints
+        frame.selection = model.selection
+        return frame
+    }
+
+    /// The highlights covering `day`, in creation order.
+    func highlights(on day: Int) -> [Highlight] {
+        refreshIfNeeded()
+        return highlightIndex.highlights(on: day)
     }
 
     /// Tiles: the frame for the current state at `size` (the month grid under its weekday names).
@@ -121,12 +139,19 @@ final class TimelineData {
             headerMap[t.day] = header(t.day)
         }
         let today = model.today
-        return TilesFrame(size: size, tiles: tiles, today: today, cardDay: model.cardDay, timeSlots: slots,
+        var tints: [Int: HighlightColor] = [:]
+        if !highlightIndex.isEmpty {
+            for t in tiles { if let c = highlightIndex.tint(on: t.day) { tints[t.day] = c } }
+        }
+        var frame = TilesFrame(size: size, tiles: tiles, today: today, cardDay: model.cardDay, timeSlots: slots,
                           weekNumbers: prefs.weekNumbers, nowFraction: slots ? nowFraction(today) : nil,
                           headers: headerMap, days: days, allDay: allDay.map(\.bars), allDayRows: allDay.map(\.rows),
                           timeWidth: timeWidth, hours: hours, hourLabels: slots ? hourLabelStrings() : [:],
                           todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends,
                           offHours: offHours(slots: slots))
+        frame.tints = tints
+        frame.selection = model.selection
+        return frame
     }
 
     /// The minutes of the visible hours that are outside working time, to wash on work days; none unless
@@ -189,6 +214,12 @@ final class TimelineData {
     // MARK: Caches
 
     private func refreshIfNeeded() {
+        if prefs.highlights != highlightList {
+            highlightList = prefs.highlights
+            highlightIndex = HighlightIndex(highlightList, indexer: indexer)
+            allDayKey = nil
+            weekAllDay.removeAll(keepingCapacity: true)
+        }
         let range = max(0, min(prefs.hourStart, 23))...max(1, min(prefs.hourEnd, 24))
         let validRange = range.lowerBound < range.upperBound ? range : 0...24
         let weekStart = model.firstWeekday
@@ -222,6 +253,7 @@ final class TimelineData {
         weekAllDay.removeAll(keepingCapacity: true)
         paints = [:]
         donePaints = [:]
+        highlightPaints = [:]
         for c in calendars.calendars {
             paints[c.id] = EventPaint(CGColor(srgbRed: c.color.r, green: c.color.g, blue: c.color.b, alpha: c.color.a))
         }
@@ -309,8 +341,27 @@ final class TimelineData {
             return AllDayItem(id: e.id, title: e.title, paint: paint(e.calendarID, done: e.isDone), firstDay: b.firstDay,
                               lastDay: b.lastDay, row: b.row, isDone: e.isDone)
         }
-        let rows = (bars.map(\.row).max() ?? -1) + 1
-        return (items, rows)
+        // Highlight pills sit above the events' rows.
+        let pills = Highlights.bars(highlightList, visible: visible, indexer: indexer)
+        let pillRows = (pills.map(\.row).max() ?? -1) + 1
+        let pillItems = pills.map { b in
+            AllDayItem(id: b.highlight.id.uuidString, title: b.highlight.label, paint: highlightPaint(b.highlight.color),
+                       firstDay: b.firstDay, lastDay: b.lastDay, row: b.row, isHighlight: true)
+        }
+        let shifted = items.map { i in
+            AllDayItem(id: i.id, title: i.title, paint: i.paint, firstDay: i.firstDay, lastDay: i.lastDay,
+                       row: i.row + pillRows, isDone: i.isDone)
+        }
+        let rows = (bars.map(\.row).max() ?? -1) + 1 + pillRows
+        return (pillItems + shifted, rows)
+    }
+
+    private func highlightPaint(_ color: HighlightColor) -> EventPaint {
+        if let hit = highlightPaints[color] { return hit }
+        func cg(_ dark: Bool) -> CGColor { Theme.highlightColor(color, dark: dark).cgColor }
+        let paint = EventPaint(light: cg(false), dark: cg(true))
+        highlightPaints[color] = paint
+        return paint
     }
 
     private func hourDate(_ hour: Int, of day: Int) -> Date {

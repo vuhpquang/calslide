@@ -84,7 +84,11 @@ extension TimelineCanvas {
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
         mouseDownOnHandle = false
-        guard let handle = hourHandle(at: p), let area = renderer.hourArea else { return }
+        selecting = false
+        guard let handle = hourHandle(at: p), let area = renderer.hourArea else {
+            if event.clickCount == 1 { _ = beginHeaderSelection(at: p) }
+            return
+        }
         mouseDownOnHandle = true
         if event.clickCount >= 2 {
             hourDrag = nil
@@ -95,6 +99,10 @@ extension TimelineCanvas {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if selecting {
+            extendHeaderSelection(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         guard let drag = hourDrag else { return }
         let p = convert(event.locationInWindow, from: nil)
         model.dragHourHandle(drag.handle, toY: Double(p.y - drag.area.top), height: Double(drag.area.bottom - drag.area.top))
@@ -116,6 +124,7 @@ extension TimelineCanvas {
             if let pointer { updateCursor(at: pointer) } else { NSCursor.arrow.set() }
             return
         }
+        if selecting, finishHeaderSelection() { return }
         guard bounds.contains(p) else { return }
         pointer = p
         // The transient details popover closes on this click's mouse-down; the click did only that,

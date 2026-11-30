@@ -55,8 +55,17 @@ enum Snapshot {
         case appearanceDarkForced = "appearance-dark-forced"
         case workingTimeSlots = "working-time-slots"
         case workingTimeTiles = "working-time-tiles"
+        // 0.3.0: custom highlighted days.
+        case highlightsTimeline = "highlights-timeline"
+        case highlightsSlots = "highlights-slots"
+        case highlightsTiles = "highlights-tiles"
+        case highlightSelecting = "highlight-selecting"
+        case highlightSelectingTiles = "highlight-selecting-tiles"
 
-        var isTiles: Bool { [.tiles, .tilesSlide, .tilesSlots, .hourHandlesTiles, .workingTimeTiles].contains(self) }
+        var isTiles: Bool {
+            [.tiles, .tilesSlide, .tilesSlots, .hourHandlesTiles, .workingTimeTiles, .highlightsTiles,
+             .highlightSelectingTiles].contains(self)
+        }
         /// The hour-range handles show (as with the pointer in the hour gutter).
         var showsHourHandles: Bool { self == .hourHandles || self == .hourHandlesTiles }
     }
@@ -138,10 +147,24 @@ enum Snapshot {
                               transport: UpToDateTransport())
         await updater.checkNow(userInitiated: true)
         let settingsSize = CGSize(width: ShellTokens.Size.settingsWidth, height: ShellTokens.Size.settingsHeight)
+        // The highlight editor (a popover can't render offscreen), new and editing.
+        let sample = fixtureHighlights(today: env.timeline.today, env)[1]
+        for (name, highlight, isNew) in [("highlight-editor", sample, false),
+                                         ("highlight-editor-new", Highlight(label: "", color: .blue,
+                                                                            start: sample.start, end: sample.start), true)] {
+            let editor = HighlightEditorView(highlight: highlight, isNew: isNew, indexer: env.indexer,
+                                             onSave: { _ in }, onCancel: {})
+            renderHosted(dir, name, size: nil, editor)
+        }
+        // Settings → Highlights: filled (the loop below), then empty.
+        setHighlights(fixtureHighlights(today: env.timeline.today, env), env)
         for pane in SettingsPreview.Pane.allCases {
             renderHosted(dir, "settings-\(pane.rawValue)", size: settingsSize,
                          SettingsPreview(env: env, updater: updater, pane: pane))
         }
+        setHighlights([], env)
+        renderHosted(dir, "settings-highlights-empty", size: settingsSize,
+                     SettingsPreview(env: env, updater: updater, pane: .highlights))
         // The whole Appearance pane (the stock window scrolls it), to read the Working time rows.
         renderHosted(dir, "settings-appearance-full", size: CGSize(width: settingsSize.width, height: 900),
                      SettingsPreview(env: env, updater: updater, pane: .appearance))
@@ -266,6 +289,8 @@ enum Snapshot {
         env.prefs.shadeOffHours = true
         model.span = TimeSpan.month(containing: today, indexer: env.indexer)
         model.pose(focus: nil, progress: 0)
+        model.clearSelection()
+        setHighlights([], env)
         switch state {
         case .monthStacked:
             break
@@ -320,7 +345,34 @@ enum Snapshot {
         case .workingTimeTiles:
             env.prefs.timeSlots = true
             env.prefs.hourRange = HourRange(start: 6, end: 22)
+        case .highlightsTimeline, .highlightsSlots, .highlightsTiles:
+            setHighlights(fixtureHighlights(today: today, env), env)
+            env.prefs.timeSlots = state == .highlightsSlots
+            if state == .highlightsSlots { env.prefs.hourRange = HourRange(start: 6, end: 22) }
+        case .highlightSelecting, .highlightSelectingTiles:
+            setHighlights(fixtureHighlights(today: today, env), env)
+            model.beginSelection(day: today + 5)
+            model.extendSelection(to: today + 8)
+            _ = model.endSelection()
         }
+    }
+
+    /// Replaces the user's highlights (the run's throwaway defaults suite).
+    private static func setHighlights(_ list: [Highlight], _ env: AppEnvironment) {
+        for h in env.prefs.highlights { env.prefs.removeHighlight(id: h.id) }
+        for h in list { env.prefs.addHighlight(h) }
+    }
+
+    /// Made-up highlights around "today": two overlapping labelled ranges, a single labelled day, an
+    /// unlabelled one (tint only).
+    static func fixtureHighlights(today: Int, _ env: AppEnvironment) -> [Highlight] {
+        func date(_ offset: Int) -> CalendarDate { CalendarDate(day: today + offset, indexer: env.indexer) }
+        return [
+            Highlight(label: "Sprint 42", color: .purple, start: date(-5), end: date(3)),
+            Highlight(label: "Team offsite", color: .teal, start: date(2), end: date(4)),
+            Highlight(label: "Mai's birthday", color: .pink, start: date(11), end: date(11)),
+            Highlight(label: "", color: .yellow, start: date(14), end: date(15)),
+        ]
     }
 
     /// Sets the appearance pref and applies it exactly as the app does (`followAppearance()` →

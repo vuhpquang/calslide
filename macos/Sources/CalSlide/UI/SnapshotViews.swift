@@ -51,7 +51,7 @@ struct SidebarWindowContent: View {
 /// One Settings page as the Settings window shows it.
 struct SettingsPreview: View {
     enum Pane: String, CaseIterable {
-        case general, appearance, calendars
+        case general, appearance, calendars, highlights
         case updates = "updates"
         case about = "about"
     }
