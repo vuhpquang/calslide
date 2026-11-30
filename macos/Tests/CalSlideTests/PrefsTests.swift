@@ -124,6 +124,61 @@ final class PrefsTests: XCTestCase {
         XCTAssertEqual(HourLabel.text(14, format: .h24, calendar: cal), "14:00")
     }
 
+    func testAppearanceAndWorkingTimeDefaults() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertEqual(prefs.appearance, .system)
+        XCTAssertEqual(prefs.workDays, [2, 3, 4, 5, 6])
+        XCTAssertEqual(prefs.workStart, 540)
+        XCTAssertEqual(prefs.workEnd, 1080)
+        XCTAssertTrue(prefs.shadeOffHours)
+        XCTAssertEqual(prefs.workingTime, .standard)
+        XCTAssertEqual(AppearanceMode.allCases.map(\.rawValue), ["system", "light", "dark"])
+    }
+
+    func testAppearanceAndWorkingTimeRoundTrip() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        prefs.appearance = .dark
+        prefs.workDays = [1, 2, 3]
+        prefs.workStart = 480
+        prefs.workEnd = 1020
+        prefs.shadeOffHours = false
+        XCTAssertEqual(defaults.string(forKey: "calslide.appearance"), "dark")
+        XCTAssertEqual(defaults.array(forKey: "calslide.workDays") as? [Int], [1, 2, 3])
+        XCTAssertEqual(defaults.integer(forKey: "calslide.workStart"), 480)
+        XCTAssertEqual(defaults.integer(forKey: "calslide.workEnd"), 1020)
+        XCTAssertEqual(defaults.object(forKey: "calslide.shadeOffHours") as? Bool, false)
+        let again = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertEqual(again.appearance, .dark)
+        XCTAssertEqual(again.workDays, [1, 2, 3])
+        XCTAssertEqual(again.workStart, 480)
+        XCTAssertEqual(again.workEnd, 1020)
+        XCTAssertFalse(again.shadeOffHours)
+    }
+
+    func testEmptyWorkDaysSurvive() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        prefs.workDays = []
+        XCTAssertEqual(Prefs(defaults: defaults, reduceMotion: false).workDays, [])
+    }
+
+    func testInvalidStoredWorkingTimeFallsBack() {
+        defaults.set("sepia", forKey: "calslide.appearance")
+        defaults.set(900, forKey: "calslide.workStart")
+        defaults.set(600, forKey: "calslide.workEnd")  // end before start
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        XCTAssertEqual(prefs.appearance, .system)
+        XCTAssertEqual(prefs.workStart, 540)
+        XCTAssertEqual(prefs.workEnd, 1080)
+    }
+
+    func testSettingWorkingTimeRangeKeepsItValid() {
+        let prefs = Prefs(defaults: defaults, reduceMotion: false)
+        prefs.workingTime = WorkingTime(days: [2], start: 700, end: 700)  // invalid: falls back
+        XCTAssertEqual(prefs.workStart, 540)
+        XCTAssertEqual(prefs.workEnd, 1080)
+        XCTAssertEqual(prefs.workDays, [2])
+    }
+
     func testSettingsPaneKeyIsStable() {
         XCTAssertEqual(Prefs.Key.settingsPane, "calslide.settings.pane")
     }

@@ -2,6 +2,7 @@
 // swatches, the system accent, or any colour from the stock colour picker), the parts of today's highlight,
 // the weekend shading and the year overview. Everything applies at once: the canvases redraw on change.
 import AppKit
+import CalSlideCore
 import SwiftUI
 
 struct AppearancePane: View {
@@ -11,6 +12,14 @@ struct AppearancePane: View {
         let prefs = env.prefs
         let choice = prefs.accentChoice
         Form {
+            Section {
+                Picker("Appearance", selection: Binding(get: { prefs.appearance }, set: { prefs.appearance = $0 })) {
+                    Text("System").tag(AppearanceMode.system)
+                    Text("Light").tag(AppearanceMode.light)
+                    Text("Dark").tag(AppearanceMode.dark)
+                }
+                .pickerStyle(.segmented)
+            }
             Section {
                 LabeledContent("Accent color") {
                     HStack(spacing: Theme.Space.s) {
@@ -44,12 +53,74 @@ struct AppearancePane: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            WorkingTimeSection(env: env)
             Section {
-                Toggle("Shade weekends", isOn: Binding(get: { prefs.shadeWeekends }, set: { prefs.shadeWeekends = $0 }))
                 Toggle("Show year overview", isOn: Binding(get: { prefs.showOverview }, set: { prefs.showOverview = $0 }))
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Settings → Appearance → Working time: the work days, the hours and the two washes they drive.
+private struct WorkingTimeSection: View {
+    let env: AppEnvironment
+
+    var body: some View {
+        let prefs = env.prefs
+        let calendar = env.indexer.calendar
+        let first = prefs.effectiveFirstWeekday(system: calendar.firstWeekday)
+        // Weekdays in the first-day-of-week order (Calendar weekdays 1 = Sunday … 7 = Saturday).
+        let weekdays = (0..<7).map { (first - 1 + $0) % 7 + 1 }
+        Section {
+            LabeledContent("Work days") {
+                HStack(spacing: Theme.Space.xs) {
+                    ForEach(weekdays, id: \.self) { day in
+                        Toggle(calendar.veryShortStandaloneWeekdaySymbols[day - 1], isOn: Binding(
+                            get: { prefs.workDays.contains(day) },
+                            set: { on in
+                                if on { prefs.workDays.insert(day) } else { prefs.workDays.remove(day) }
+                            }))
+                            .toggleStyle(.button)
+                            .help(calendar.standaloneWeekdaySymbols[day - 1])
+                            .accessibilityLabel(calendar.standaloneWeekdaySymbols[day - 1])
+                    }
+                }
+            }
+            Picker("From", selection: Binding(get: { prefs.workStart }, set: { start in
+                prefs.workingTime = WorkingTime(days: prefs.workDays, start: start,
+                                                end: max(prefs.workEnd, start + WorkingTime.step))
+            })) {
+                ForEach(Array(stride(from: 0, through: 1440 - WorkingTime.step, by: WorkingTime.step)), id: \.self) { m in
+                    Text(Self.label(m, prefs: prefs, calendar: calendar)).tag(m)
+                }
+            }
+            Picker("To", selection: Binding(get: { prefs.workEnd }, set: { end in
+                prefs.workingTime = WorkingTime(days: prefs.workDays, start: min(prefs.workStart, end - WorkingTime.step),
+                                                end: end)
+            })) {
+                ForEach(Array(stride(from: WorkingTime.step, through: 1440, by: WorkingTime.step)), id: \.self) { m in
+                    Text(Self.label(m, prefs: prefs, calendar: calendar)).tag(m)
+                }
+            }
+            Toggle("Shade days off", isOn: Binding(get: { prefs.shadeWeekends }, set: { prefs.shadeWeekends = $0 }))
+            Toggle("Shade hours outside working time",
+                   isOn: Binding(get: { prefs.shadeOffHours }, set: { prefs.shadeOffHours = $0 }))
+        } header: {
+            Text("Working time")
+        } footer: {
+            Text("Days that aren't work days are days off. Shading hours needs Time slots on.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// "9:30" / "9:30 AM" / "09:30" for `minutes` after midnight, in the chosen time format; 24:00 reads as
+    /// the end of the day.
+    private static func label(_ minutes: Int, prefs: Prefs, calendar: Calendar) -> String {
+        let midnight = calendar.startOfDay(for: Date())
+        let date = calendar.date(byAdding: .minute, value: minutes, to: midnight) ?? midnight
+        return prefs.timeFormat.formatter(calendar: calendar).string(from: date)
     }
 }
 

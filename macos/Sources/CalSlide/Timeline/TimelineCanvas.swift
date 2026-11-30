@@ -162,6 +162,10 @@ class TimelineCanvas: NSView {
             _ = prefs.todayBackground
             _ = prefs.todayBadge
             _ = prefs.shadeWeekends
+            _ = prefs.workDays
+            _ = prefs.workStart
+            _ = prefs.workEnd
+            _ = prefs.shadeOffHours
             _ = prefs.firstWeekday
             _ = prefs.timeFormat
         } onChange: { [weak self] in

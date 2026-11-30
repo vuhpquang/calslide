@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isHeadless: Bool { Snapshot.isRequested || Bench.isRequested }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if isHeadless { NSApp.setActivationPolicy(.accessory) }
+        if isHeadless { NSApp.setActivationPolicy(.accessory) } else { AppEnvironment.shared.followAppearance() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

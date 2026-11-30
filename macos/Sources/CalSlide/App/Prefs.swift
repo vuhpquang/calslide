@@ -32,6 +32,22 @@ enum TimeFormat: String, CaseIterable, Sendable {
     }
 }
 
+/// Light, Dark, or whatever macOS uses. Raw values are stored (`calslide.appearance`).
+enum AppearanceMode: String, CaseIterable, Sendable {
+    case system
+    case light
+    case dark
+
+    /// The appearance to force on the app, nil to follow the system.
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 /// What the window shows when CalSlide opens.
 enum LaunchShows: String, CaseIterable, Sendable {
     /// The month containing today.
@@ -61,6 +77,11 @@ final class Prefs {
         static let firstWeekday = "calslide.firstWeekday"
         static let timeFormat = "calslide.timeFormat"
         static let shadeWeekends = "calslide.shadeWeekends"
+        static let appearance = "calslide.appearance"
+        static let workDays = "calslide.workDays"
+        static let workStart = "calslide.workStart"
+        static let workEnd = "calslide.workEnd"
+        static let shadeOffHours = "calslide.shadeOffHours"
         static let showOverview = "calslide.showOverview"
         static let launchShows = "calslide.launchShows"
         /// The selected Settings pane (stored by `@AppStorage` in `CalSlideApp`).
@@ -139,8 +160,28 @@ final class Prefs {
     /// 0 = the system's first day of the week, else 1 = Sunday … 7 = Saturday (one of `firstWeekdayChoices`).
     var firstWeekday: Int { didSet { defaults.set(firstWeekday, forKey: Key.firstWeekday) } }
     var timeFormat: TimeFormat { didSet { defaults.set(timeFormat.rawValue, forKey: Key.timeFormat) } }
-    /// The Saturday/Sunday wash.
+    /// The wash over days off (the weekdays that aren't work days; Saturday and Sunday by default). The key
+    /// keeps its old name.
     var shadeWeekends: Bool { didSet { defaults.set(shadeWeekends, forKey: Key.shadeWeekends) } }
+    /// System / Light / Dark. Applied to the whole app by `AppEnvironment.followAppearance()`.
+    var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) } }
+    /// Calendar weekdays (1 = Sunday … 7 = Saturday) that are work days; may be empty.
+    var workDays: Set<Int> { didSet { defaults.set(workDays.sorted(), forKey: Key.workDays) } }
+    /// Working hours, minutes since midnight in 30-minute steps (always valid, see `workingTime`).
+    var workStart: Int { didSet { defaults.set(workStart, forKey: Key.workStart) } }
+    var workEnd: Int { didSet { defaults.set(workEnd, forKey: Key.workEnd) } }
+    /// With time slots on, the hours outside working time get the days-off wash.
+    var shadeOffHours: Bool { didSet { defaults.set(shadeOffHours, forKey: Key.shadeOffHours) } }
+    /// All of it at once, always valid (Settings sets it).
+    var workingTime: WorkingTime {
+        get { WorkingTime(days: workDays, start: workStart, end: workEnd) }
+        set {
+            let valid = WorkingTime.sanitized(days: newValue.days, start: newValue.start, end: newValue.end)
+            if workDays != valid.days { workDays = valid.days }
+            if workStart != valid.start { workStart = valid.start }
+            if workEnd != valid.end { workEnd = valid.end }
+        }
+    }
     /// The year overview band above the canvas.
     var showOverview: Bool { didSet { defaults.set(showOverview, forKey: Key.showOverview) } }
     var launchShows: LaunchShows { didSet { defaults.set(launchShows.rawValue, forKey: Key.launchShows) } }
@@ -171,6 +212,15 @@ final class Prefs {
         firstWeekday = Self.firstWeekdayChoices.contains(weekday) ? weekday : 0
         timeFormat = defaults.string(forKey: Key.timeFormat).flatMap(TimeFormat.init(rawValue:)) ?? .system
         shadeWeekends = defaults.object(forKey: Key.shadeWeekends) as? Bool ?? true
+        appearance = defaults.string(forKey: Key.appearance).flatMap(AppearanceMode.init(rawValue:)) ?? .system
+        let work = WorkingTime.sanitized(
+            days: Set((defaults.array(forKey: Key.workDays) as? [Int]) ?? Array(WorkingTime.standard.days)),
+            start: defaults.object(forKey: Key.workStart) as? Int ?? WorkingTime.standard.start,
+            end: defaults.object(forKey: Key.workEnd) as? Int ?? WorkingTime.standard.end)
+        workDays = work.days
+        workStart = work.start
+        workEnd = work.end
+        shadeOffHours = defaults.object(forKey: Key.shadeOffHours) as? Bool ?? true
         showOverview = defaults.object(forKey: Key.showOverview) as? Bool ?? true
         launchShows = defaults.string(forKey: Key.launchShows).flatMap(LaunchShows.init(rawValue:)) ?? .lastPlace
         Theme.setAccent(AccentChoice.parse(accent))

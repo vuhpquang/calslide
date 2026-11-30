@@ -62,7 +62,7 @@ All in `macos/Sources/CalSlide/DesignSystem/Theme.swift`.
 | Accent as small text (hour-handle labels, today's date without its badge) | `Theme.accentText`: the accent moved in lightness to ≥ 4.5:1 on the canvas (teal and the presets: unchanged) | | |
 | Today's background | accent at `Theme.todayWashAlpha` over the canvas (pre-composited, opaque) | 7 % | 14 % |
 | Now line, overlap dot | `Theme.now` | `#E5484D` | `#FF6B6F` |
-| Weekend column tint | `Theme.weekend` | black 2.5 % | white 3 % |
+| Days-off tint (and off-hours tint) | `Theme.weekend`, pre-composited over the canvas into one opaque colour | black 2.5 % | white 3 % |
 | Event fill | `Theme.eventFill(color)`; the canvas composites it over the canvas into one opaque colour (`EventPaint`), so an event keeps its hue on today's background and the weekend wash | calendar colour at 18 % | calendar colour at 34 % |
 | Event stripe | calendar colour, solid, 3 pt | | |
 | Text | `NSColor.labelColor`, `.secondaryLabelColor`, `.tertiaryLabelColor` | system | system |
@@ -144,6 +144,12 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   - **Background:** today's column/tile in the accent at `todayWashAlpha` (7 % / 14 %), composited over the
     canvas (or the weekend wash) into one opaque colour, under the card and the events. None at year zoom.
   - **Date badge:** the accent badge above. With all three off, today is only its date in the accent.
+- **Days off and off hours:** a day that isn't one of the work days gets the whole column washed in the
+  days-off tint (when "Shade days off" is on). With Time slots on and "Shade hours outside working time" on,
+  a work day's hours outside working time get the same opaque tint: Timeline from the header's edge to the
+  first visible hour and from the last visible hour to the bottom, Tiles over the tile's hour area (the open
+  tile's agenda card takes none). On today's column it is today's background over the tint. No wash at year
+  zoom, and none in stacked mode (no hours there), where only days off show.
 - **All-day row:** bars spanning their days in the tinted calendar colour, at most 3 rows. A title that can't
   keep 3 characters before its ellipsis isn't drawn ("C…" says nothing; the bar alone does).
 - **Density bar (year zoom):** one bar per day in the accent at 35–75 % by busy hours (as in the band),
@@ -213,8 +219,12 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
 - **Settings → Appearance:** Accent color — a row of round preset swatches (18 pt, separator ring, the
   chosen one carries a 6 pt dot in the text-on-accent colour; plain buttons with the name as tooltip and
   accessibility label), a divider, the System accent swatch; then a stock `ColorPicker` "Custom color"
-  (no opacity). Today: Border, Background, Date badge toggles. Then Shade weekends and Show year overview.
-  Stock grouped form, nothing restyled.
+  (no opacity). Today: Border, Background, Date badge toggles. Then Working time: Work days (seven stock
+  `.button` toggles with the weekday's initial, in the first-day-of-week order, full name as tooltip and
+  accessibility label), From / To (30-minute steps in the chosen time format), Shade days off, Shade hours
+  outside working time; footer "Days that aren't work days are days off. Shading hours needs Time slots on."
+  Then Show year overview. The first row is Appearance: a segmented System / Light / Dark that sets the
+  appearance of every window at once. Stock grouped form, nothing restyled.
 
 ## 6. Layout and density
 
@@ -281,10 +291,12 @@ CALSLIDE_SNAPSHOT=/tmp/calslide-shots .build/debug/CalSlide
 #   canvas (1180 × 668, the window's content): timeline-month-stacked, timeline-month-slots,
 #   timeline-slide-open, timeline-click-card, timeline-week, timeline-year, tiles, tiles-slide, tiles-slots,
 #   today-styles (border + background + badge, two weeks), today-no-badge, accent-orange (slide open),
-#   hour-handles (time slots 8–20, handles shown), hour-handles-tiles;
+#   hour-handles (time slots 8–20, handles shown), hour-handles-tiles, appearance-dark-forced (the pref on
+#   Dark, slide open), working-time-slots (06–22, work days Mon–Thu, so Friday is a day off), working-time-tiles;
 #   at their fitting size: detail-popover, hover-card, about (checked to be 420 pt wide: never collapsed);
 #   chrome: window-toolbar (1180 × 52), window-sidebar, access-request, access-denied, no-calendars,
-#   settings-{general,appearance,calendars,updates,about} (720 × 500);
+#   settings-{general,appearance,calendars,updates,about} (720 × 500), settings-appearance-full (720 × 900),
+#   settings-appearance-dark-forced;
 #   plus menus.txt (the View menu, submenus included, in three states)
 CALSLIDE_FIXTURES=1 swift run CalSlide    # debug run on fixture calendars (never the real ones)
 ```

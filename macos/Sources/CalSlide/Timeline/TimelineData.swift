@@ -17,6 +17,8 @@ final class TimelineData {
     private var timeFormat: TimeFormat
     /// The first day of the week the headers (week starts, week numbers) were made with.
     private var firstWeekday: Int
+    /// The work days the headers' day-off flags were made with.
+    private var workDays: Set<Int>
     /// The indexer's calendar with that first day of the week, for week numbers.
     private var weekCalendar: Calendar
     private var contents: [Int: DayContent] = [:]
@@ -38,6 +40,7 @@ final class TimelineData {
         timeFormat = prefs.timeFormat
         timeFormatter = prefs.timeFormat.formatter(calendar: model.indexer.calendar)
         firstWeekday = model.firstWeekday
+        workDays = prefs.workDays
         weekCalendar = Self.weekCalendar(base: model.indexer.calendar, firstWeekday: model.firstWeekday)
     }
 
@@ -71,7 +74,8 @@ final class TimelineData {
                              cardDay: model.cardDay, timeSlots: slots, weekNumbers: prefs.weekNumbers, hours: hours,
                              headers: headerMap, days: days, allDay: allDay.bars, allDayRows: allDay.rows,
                              timeWidth: timeWidth, hourLabels: slots ? hourLabelStrings() : [:],
-                             todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends)
+                             todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends,
+                             offHours: offHours(slots: slots))
     }
 
     /// Tiles: the frame for the current state at `size` (the month grid under its weekday names).
@@ -95,7 +99,15 @@ final class TimelineData {
                           weekNumbers: prefs.weekNumbers, nowFraction: slots ? nowFraction(today) : nil,
                           headers: headerMap, days: days, allDay: allDay.map(\.bars), allDayRows: allDay.map(\.rows),
                           timeWidth: timeWidth, hours: hours, hourLabels: slots ? hourLabelStrings() : [:],
-                          todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends)
+                          todayStyle: todayStyle, shadeWeekends: prefs.shadeWeekends,
+                          offHours: offHours(slots: slots))
+    }
+
+    /// The minutes of the visible hours that are outside working time, to wash on work days; none unless
+    /// time slots are on and "Shade hours outside working time" is.
+    private func offHours(slots: Bool) -> [Range<Int>] {
+        guard slots, prefs.shadeOffHours else { return [] }
+        return prefs.workingTime.offHourRanges(visible: HourRange(start: hours.lowerBound, end: hours.upperBound))
     }
 
     /// Today's highlight parts (Settings → Appearance).
@@ -153,6 +165,10 @@ final class TimelineData {
             weekCalendar = Self.weekCalendar(base: indexer.calendar, firstWeekday: weekStart)
             headers.removeAll(keepingCapacity: true)
         }
+        if prefs.workDays != workDays {
+            workDays = prefs.workDays
+            headers.removeAll(keepingCapacity: true)
+        }
         let format = prefs.timeFormat
         let formatChanged = format != timeFormat
         if formatChanged {
@@ -208,7 +224,7 @@ final class TimelineData {
             monthShort: cal.shortMonthSymbols[(c.month ?? 1) - 1],
             date: String(c.day ?? 1),
             dayOfMonth: c.day ?? 1,
-            isWeekend: cal.isDateInWeekend(date),
+            isDayOff: !workDays.contains(weekday),
             isFirstWeekday: weekday == firstWeekday,
             weekOfYear: weekCalendar.component(.weekOfYear, from: date))
         if headers.count > 4000 { headers.removeAll(keepingCapacity: true) }

@@ -28,11 +28,29 @@ struct TilesFrame {
     var hourLabels: [Int: String] = [:]
     var todayStyle = TodayStyle()
     var shadeWeekends = true
+    /// Minutes of the visible hours to wash on work days (outside working time); empty when off.
+    var offHours: [Range<Int>] = []
     /// Set by the canvas: the pointer is in the open tile's hour gutter or a handle is being dragged.
     var showHourHandles = false
 }
 
 extension TimelineRenderer {
+    /// A work day's hours outside working time, washed like a day off over the tile's hour area (the open
+    /// tile's agenda lists hours on its card instead, so it takes no wash).
+    private func washOffHours(_ frame: TilesFrame, tile t: Tile, top: CGFloat, bottom: CGFloat,
+                              _ p: TimelinePalette, _ ctx: CGContext) {
+        guard !frame.offHours.isEmpty else { return }
+        let lower = Double(frame.hours.lowerBound), span = Double(max(frame.hours.upperBound - frame.hours.lowerBound, 1))
+        ctx.setFillColor(t.day == frame.today && frame.todayStyle.background ? p.todayWashWeekend : p.weekend)
+        for r in frame.offHours {
+            let f0 = max((Double(r.lowerBound) / 60 - lower) / span, 0)
+            let f1 = min((Double(r.upperBound) / 60 - lower) / span, 1)
+            guard f1 > f0 else { continue }
+            let y0 = top + (bottom - top) * CGFloat(f0), y1 = top + (bottom - top) * CGFloat(f1)
+            ctx.fill(CGRect(x: t.rect.minX, y: y0, width: t.rect.width, height: y1 - y0))
+        }
+    }
+
     /// Draws `frame` into `ctx` (flipped: origin top-left, y down). Returns the event hit regions.
     @discardableResult
     func drawTiles(_ frame: TilesFrame, palette p: TimelinePalette, in ctx: CGContext) -> [HitRegion] {
@@ -50,12 +68,12 @@ extension TimelineRenderer {
         // Weekend wash (opaque, pre-composited).
         if frame.shadeWeekends {
             ctx.setFillColor(p.weekend)
-            for t in frame.tiles where frame.headers[t.day]?.isWeekend == true { ctx.fill(t.rect) }
+            for t in frame.tiles where frame.headers[t.day]?.isDayOff == true { ctx.fill(t.rect) }
         }
         // Today's background (opaque, over the weekend wash when today is a weekend day).
         let todayTile = frame.tiles.first { $0.day == frame.today }
         if frame.todayStyle.background, let t = todayTile {
-            let weekend = frame.shadeWeekends && frame.headers[t.day]?.isWeekend == true
+            let weekend = frame.shadeWeekends && frame.headers[t.day]?.isDayOff == true
             ctx.setFillColor(weekend ? p.todayWashWeekend : p.todayWash)
             ctx.fill(t.rect)
         }
@@ -113,6 +131,14 @@ extension TimelineRenderer {
         for t in frame.tiles {
             guard let h = frame.headers[t.day] else { continue }
             drawTileDate(t, h, frame, p, ctx)
+            if frame.timeSlots, !h.isDayOff, !(t.day == frame.cardDay && DetailLevel.forColumnWidth(t.rect.width) == .full) {
+                let (top, bottom) = eventArea(t)
+                if bottom > top {
+                    if !t.inMonth { ctx.setAlpha(T.outsideAlpha) }
+                    washOffHours(frame, tile: t, top: top, bottom: bottom, p, ctx)
+                    if !t.inMonth { ctx.setAlpha(1) }
+                }
+            }
             guard let content = frame.days[t.day], !content.timed.isEmpty else { continue }
             let (top, bottom) = eventArea(t)
             guard bottom > top else { continue }

@@ -29,6 +29,14 @@ final class AppEnvironment {
         timeline = TimelineModel(indexer: indexer, prefs: prefs, store: store, reduceMotion: reduceMotion, clock: clock)
     }
 
+    /// Forces the chosen appearance on every window (main, Settings, About, popovers) and keeps doing so when
+    /// the choice changes; `system` clears it. Canvases re-resolve on `viewDidChangeEffectiveAppearance`.
+    func followAppearance() {
+        NSApp.appearance = withObservationTracking({ prefs.appearance.nsAppearance }, onChange: { [weak self] in
+            Task { @MainActor in self?.followAppearance() }
+        })
+    }
+
     /// Reduce Motion can change while the app runs; the slide follows it.
     private func followReduceMotion() {
         NSWorkspace.shared.notificationCenter.addObserver(

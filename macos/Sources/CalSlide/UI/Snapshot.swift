@@ -51,8 +51,12 @@ enum Snapshot {
         case accentOrange = "accent-orange"
         case hourHandles = "hour-handles"
         case hourHandlesTiles = "hour-handles-tiles"
+        // 0.2.0: appearance choice and working time.
+        case appearanceDarkForced = "appearance-dark-forced"
+        case workingTimeSlots = "working-time-slots"
+        case workingTimeTiles = "working-time-tiles"
 
-        var isTiles: Bool { [.tiles, .tilesSlide, .tilesSlots, .hourHandlesTiles].contains(self) }
+        var isTiles: Bool { [.tiles, .tilesSlide, .tilesSlots, .hourHandlesTiles, .workingTimeTiles].contains(self) }
         /// The hour-range handles show (as with the pointer in the hour gutter).
         var showsHourHandles: Bool { self == .hourHandles || self == .hourHandlesTiles }
     }
@@ -133,6 +137,14 @@ enum Snapshot {
             renderHosted(dir, "settings-\(pane.rawValue)", size: settingsSize,
                          SettingsPreview(env: env, updater: updater, pane: pane))
         }
+        // The whole Appearance pane (the stock window scrolls it), to read the Working time rows.
+        renderHosted(dir, "settings-appearance-full", size: CGSize(width: settingsSize.width, height: 900),
+                     SettingsPreview(env: env, updater: updater, pane: .appearance))
+        // Settings → Appearance with the choice on Dark.
+        env.prefs.appearance = .dark
+        renderHosted(dir, "settings-appearance-dark-forced", size: settingsSize,
+                     SettingsPreview(env: env, updater: updater, pane: .appearance))
+        env.prefs.appearance = .system
         // The About window at its own fitting size (it once collapsed to 170 pt in another app).
         renderHosted(dir, "about", size: nil, expectWidth: ShellTokens.Size.aboutWidth,
                      AboutView(app: .calSlide, updater: updater))
@@ -231,6 +243,10 @@ enum Snapshot {
         env.prefs.todayBackground = true
         env.prefs.todayBadge = true
         env.prefs.hourRange = .all
+        env.prefs.appearance = .system
+        env.prefs.workingTime = .standard
+        env.prefs.shadeWeekends = true
+        env.prefs.shadeOffHours = true
         model.span = TimeSpan.month(containing: today, indexer: env.indexer)
         model.pose(focus: nil, progress: 0)
         switch state {
@@ -275,6 +291,20 @@ enum Snapshot {
         case .hourHandles:
             env.prefs.timeSlots = true
             env.prefs.hourRange = HourRange(start: 8, end: 20)
+        case .appearanceDarkForced:
+            // The choice itself; each render still sets its own window appearance, so this state is about the
+            // pref being "dark" while the window is drawn light too (the pane below shows it selected).
+            env.prefs.appearance = .dark
+            model.pose(focus: Double(today) + 0.5, progress: 1)
+        case .workingTimeSlots:
+            // Time slots over 06:00–22:00, work days Monday–Thursday so Friday reads as a day off too.
+            env.prefs.timeSlots = true
+            env.prefs.hourRange = HourRange(start: 6, end: 22)
+            env.prefs.workingTime = WorkingTime(days: [2, 3, 4, 5], start: 570, end: 1050)
+            model.span = TimeSpan(start: Double(today - 6), dayCount: 14)
+        case .workingTimeTiles:
+            env.prefs.timeSlots = true
+            env.prefs.hourRange = HourRange(start: 6, end: 22)
         }
     }
 

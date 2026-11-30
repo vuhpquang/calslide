@@ -57,7 +57,8 @@ struct DayHeader: Sendable {
     let monthShort: String
     let date: String
     let dayOfMonth: Int
-    let isWeekend: Bool
+    /// Not one of the work days (Settings → Appearance → Working time).
+    let isDayOff: Bool
     let isFirstWeekday: Bool
     let weekOfYear: Int
 }
@@ -131,6 +132,8 @@ struct TimelineFrame {
     var hourLabels: [Int: String]
     var todayStyle = TodayStyle()
     var shadeWeekends = true
+    /// Minutes of the visible hours to wash on work days (outside working time); empty when off.
+    var offHours: [Range<Int>] = []
     /// Set by the canvas: the pointer is in the hour gutter or a handle is being dragged (time slots on).
     var showHourHandles = false
 }
@@ -316,7 +319,7 @@ final class TimelineRenderer {
         if frame.shadeWeekends {
             ctx.setFillColor(p.weekend)
             for c in frame.columns where DetailLevel.forColumnWidth(c.width) > .density
-                && frame.headers[c.day]?.isWeekend == true {
+                && frame.headers[c.day]?.isDayOff == true {
                 ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
             }
         }
@@ -324,9 +327,31 @@ final class TimelineRenderer {
         // Today's background (opaque, over the weekend wash when today is a weekend day).
         let todayColumn = frame.columns.first { $0.day == frame.today }
         if frame.todayStyle.background, let c = todayColumn, DetailLevel.forColumnWidth(c.width) > .density {
-            let weekend = frame.shadeWeekends && frame.headers[c.day]?.isWeekend == true
+            let weekend = frame.shadeWeekends && frame.headers[c.day]?.isDayOff == true
             ctx.setFillColor(weekend ? p.todayWashWeekend : p.todayWash)
             ctx.fill(CGRect(x: c.x, y: 0, width: c.width, height: size.height))
+        }
+
+        // Off-hours wash (time slots): the hours outside working time on work days, in the days-off colour.
+        // From the header's edge to the first hour and from the last hour to the bottom, so no seam shows.
+        if frame.timeSlots, !frame.offHours.isEmpty {
+            let lower = Double(frame.hours.lowerBound), span = Double(frame.hours.upperBound - frame.hours.lowerBound)
+            let inner = bottom - top - 2 * Theme.Size.contentInset
+            func washY(_ minutes: Int) -> CGFloat {
+                let f = (Double(minutes) / 60 - lower) / span
+                if f <= 0 { return top }
+                if f >= 1 { return size.height }
+                return top + Theme.Size.contentInset + inner * CGFloat(f)
+            }
+            for c in frame.columns {
+                guard DetailLevel.forColumnWidth(c.width) > .density, let h = frame.headers[c.day], !h.isDayOff
+                else { continue }
+                ctx.setFillColor(c.day == frame.today && frame.todayStyle.background ? p.todayWashWeekend : p.weekend)
+                for r in frame.offHours {
+                    let y0 = washY(r.lowerBound), y1 = washY(r.upperBound)
+                    if y1 > y0 { ctx.fill(CGRect(x: c.x, y: y0, width: c.width, height: y1 - y0)) }
+                }
+            }
         }
 
         // The open day's agenda card.
