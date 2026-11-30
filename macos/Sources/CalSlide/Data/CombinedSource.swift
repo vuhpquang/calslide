@@ -55,7 +55,9 @@ final class CombinedSource: EventSource {
     func calendars() -> [CalendarInfo] { base.calendars() + (feed?.calendars() ?? []) }
 
     func events(in range: Range<Date>) async -> [CalEvent] {
-        let extra = feed?.events(in: range) ?? []
-        return await base.events(in: range) + extra
+        // The base fetch can take a while (EventKit's first one at launch): read the tasks only after it, so
+        // they are current when the caller stores the month.
+        let events = await base.events(in: range)
+        return events + (feed?.events(in: range) ?? [])
     }
 }

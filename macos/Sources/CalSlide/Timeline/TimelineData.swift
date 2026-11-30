@@ -338,12 +338,13 @@ final class TimelineData {
     private func weekAllDayBars(_ week: ClosedRange<Int>) -> (bars: [AllDayItem], rows: Int) {
         if let hit = weekAllDay[week.lowerBound] { return hit }
         if weekAllDay.count > 400 { weekAllDay.removeAll(keepingCapacity: true) }
-        let built = buildAllDay(week)
+        // A closed tile keeps `Tiles.allDayMaxRows` rows: at most all but one go to pills, so events keep a row.
+        let built = buildAllDay(week, pillRowCap: Theme.Tiles.allDayMaxRows - 1)
         weekAllDay[week.lowerBound] = built
         return built
     }
 
-    private func buildAllDay(_ visible: ClosedRange<Int>) -> (bars: [AllDayItem], rows: Int) {
+    private func buildAllDay(_ visible: ClosedRange<Int>, pillRowCap: Int = TimelineData.maxPillRows) -> (bars: [AllDayItem], rows: Int) {
         var seen = Set<String>()
         var events: [CalEvent] = []
         for d in visible {
@@ -359,7 +360,7 @@ final class TimelineData {
         // Highlight pills sit above the events' rows.
         let allPills = Highlights.bars(highlightList, visible: visible, indexer: indexer)
         // At most two rows of pills, so the events always keep a row; what doesn't fit is counted in a "+N" chip.
-        let pills = allPills.filter { $0.row < Self.maxPillRows }
+        let pills = allPills.filter { $0.row < pillRowCap }
         let hidden = allPills.count - pills.count
         let pillRows = (pills.map(\.row).max() ?? -1) + 1
         var pillItems = pills.map { b in

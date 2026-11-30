@@ -59,6 +59,8 @@ final class AppEnvironment {
 
     /// Switches to `calendar` (the system's new time zone or locale), keeping the visible date.
     func useCalendar(_ calendar: Calendar) {
+        // A notification that changes nothing (an automatic zone re-check after wake) must not empty the views.
+        guard calendar != indexer.calendar else { return }
         let dates = timeline.visibleDates()
         indexer.update(calendar: calendar)
         store.calendarChanged()

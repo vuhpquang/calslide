@@ -203,9 +203,10 @@ The canvas draws with text styles (`NSFont.preferredFont(forTextStyle:)`), never
   (one stock toggle, "Show ZenTask tasks", footer "Dated tasks from ZenTask on this Mac. Each list is a
   calendar below.") that exists only while ZenTask's feed file does; the lists form a "ZenTask" group.
 - **ZenTask tasks** draw as events in their list's colour (neutral grey without one). A done task is dimmed:
-  its fill, tick and stripe at `Theme.doneEmphasis` (45 %) of an event's strength, pre-composited and opaque
-  like the rest, and its title is `doneText` (secondary text made ≥ 4.5:1 on the darkest and lightest possible
-  dimmed fill, so on any list colour; `DoneTaskPaintTests`) with a 1 pt strike through the x-height (all-day bars, stacked rows,
+  its fill, tick and stripe at `Theme.doneEmphasis` (45 %) of an event's strength; the fill stays translucent
+  (unlike other events' opaque ones) so it blends with the days-off wash or highlight tint under it, and its
+  title is `doneText` (secondary text made ≥ 4.5:1 on the darkest and lightest possible dimmed fill over every
+  surface, so on any list colour; `DoneTaskPaintTests`) with a 1 pt strike through the x-height (all-day bars, stacked rows,
   slot labels, tile rows); the hover card strikes it and the details popover adds a "Status: Done" row. Its
   popover says "List" instead of "Calendar" and offers "Open in ZenTask" instead of "Open in Calendar".
 - **Access states:** replace the year band and the canvas: a left-aligned column (`statePanel` wide)

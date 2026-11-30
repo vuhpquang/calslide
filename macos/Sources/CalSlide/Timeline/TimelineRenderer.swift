@@ -681,7 +681,7 @@ final class TimelineRenderer {
     /// squeezed tile), the day falls back to coloured ticks, so a day with events never looks empty.
     func drawStacked(_ content: DayContent, column c: Column, level wanted: DetailLevel, isCard: Bool,
                      timeWidth: CGFloat, _ p: TimelinePalette, _ ctx: CGContext,
-                     top: CGFloat, bottom: CGFloat, hits: inout [HitRegion]) {
+                     top: CGFloat, bottom: CGFloat, hits: inout [HitRegion], hiddenAllDay: Int = 0) {
         typealias R = Theme.Row
         let count = content.timed.count
         let room = bottom - top
@@ -698,10 +698,10 @@ final class TimelineRenderer {
         func fit(_ level: DetailLevel) -> (rows: Int, more: Bool) {
             let h = rowHeight(level)
             let all = max(Int((room / h).rounded(.down)), 0)
-            if all >= count { return (count, false) }
+            if all >= count && hiddenAllDay == 0 { return (count, false) }
             if moreHeight > 0 && room >= moreHeight {
                 let rows = max(Int(((room - moreHeight) / h).rounded(.down)), 0)
-                if rows > 0 || level > .tick { return (rows, true) }
+                if rows > 0 || level > .tick || count == 0 { return (min(rows, count), true) }
             }
             return (all, false)
         }
@@ -719,7 +719,7 @@ final class TimelineRenderer {
         for (i, e) in content.timed.enumerated() {
             if i == shown.rows {
                 if shown.more {
-                    let more = String(localized: "+\(count - i) more")
+                    let more = String(localized: "+\(count - i + hiddenAllDay) more")
                     let slot = CGRect(x: x, y: y, width: w, height: moreHeight)
                     put(more, .caption, x: textX, baseline: centredBaseline(slot, .caption),
                         maxWidth: w - (textX - x) - R.endInset, p.secondary, ctx)
@@ -757,6 +757,12 @@ final class TimelineRenderer {
             if hasDot { overlapDot(CGPoint(x: x + w - R.dotInset, y: rect.midY), p, ctx) }
             hits.append(HitRegion(rect: rect, eventID: e.id))
             y += rowH
+        }
+        if shown.more && shown.rows >= count {
+            // Every timed row fit; the all-day bars the week had no room for are counted after them.
+            let slot = CGRect(x: x, y: y, width: w, height: moreHeight)
+            put(String(localized: "+\(hiddenAllDay) more"), .caption, x: textX, baseline: centredBaseline(slot, .caption),
+                maxWidth: w - (textX - x) - R.endInset, p.secondary, ctx)
         }
     }
 

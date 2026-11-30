@@ -114,7 +114,8 @@ final class CalendarStore {
         while access == .granted, let key = pending.min(by: { rank($0) < rank($1) }) {
             pending.remove(key)
             let gen = generation
-            let events = await source.events(in: dateRange(of: key))
+            let fetched = await source.events(in: dateRange(of: key))
+            let events = withCurrentTasks(fetched, key)
             guard gen == generation else {
                 // The source changed while this was in flight: fetch it again, unless access went away.
                 if loading.contains(key) { pending.insert(key) }
@@ -171,7 +172,7 @@ final class CalendarStore {
             }
             guard let self else { return }
             for (key, events) in fresh {
-                self.months[key] = events
+                self.months[key] = self.withCurrentTasks(events, key)
                 self.buckets[key] = nil
             }
             self.loading.subtract(keys)
@@ -191,6 +192,14 @@ final class CalendarStore {
         validateSelection()
         revision += 1
         if access == .granted { enqueue(wanted) }
+    }
+
+    /// `events` with the ZenTask part as it is now (the feed or the setting may have changed while the fetch
+    /// was in flight), so a month never lands with stale or unwanted tasks.
+    private func withCurrentTasks(_ events: [CalEvent], _ key: Month) -> [CalEvent] {
+        guard let combined = source as? CombinedSource else { return events }
+        return events.filter { !$0.calendarID.hasPrefix(ZenTaskFeed.calendarPrefix) }
+            + combined.taskEvents(in: dateRange(of: key))
     }
 
     /// Only ZenTask's tasks changed (the feed or the setting): swap them in every loaded month, no EventKit

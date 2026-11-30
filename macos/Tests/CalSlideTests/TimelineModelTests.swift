@@ -661,7 +661,8 @@ final class TimelineModelTests: XCTestCase {
     func testSpaceOpensTheSummaryOfTheHoveredOrOpenDay() {
         let model = evenModel()
         model.key(.summary)
-        XCTAssertEqual(model.summaryDay, model.today, "no hovered or open day: today, as the menu does")
+        XCTAssertEqual(model.summaryDay, 9015, "no hovered or open day: the middle of the span, no jump to today")
+        XCTAssertEqual(model.span.start, 9000)
         model.closeSummary()
         model.span = TimeSpan(start: 9000, dayCount: 30)  // the summary moved the span to today
         model.hover(x: 500, width: 1000)  // day 9015
@@ -724,5 +725,32 @@ final class TimelineModelTests: XCTestCase {
         XCTAssertEqual(pills.filter { $0.id != "highlights-more" }.count, 2)
         XCTAssertEqual(pills.first { $0.id == "highlights-more" }?.title, "+2")
         XCTAssertLessThan(frame.allDayRows, Theme.Size.allDayMaxRows, "room left for an event row")
+    }
+
+    func testTilesWeekKeepsARowForAllDayEventsAndCountsWhatIsHidden() async {
+        let all = CalEvent(id: "trip", calendarID: "work", title: "Trip", start: date(2026, 12, 9), end: date(2026, 12, 11),
+                           isAllDay: true, location: nil, notes: nil, url: nil, attendees: [], externalID: nil)
+        let source = StubSource(calendars: [CalendarInfo(id: "work", title: "Work", color: RGBA(r: 0, g: 0, b: 1),
+                                                         sourceID: "g", sourceTitle: "G")], events: [all])
+        let store = CalendarStore(source: source, indexer: indexer, prefs: prefs)
+        let now = date(2026, 12, 9, 10, 30)
+        let model = TimelineModel(indexer: indexer, prefs: prefs, store: store, reduceMotion: false, clock: { now })
+        model.setView(.tiles)
+        model.span = TimeSpan.month(containing: day(2026, 12, 9), indexer: indexer)
+        await store.waitForLoads()
+        for label in ["Sprint", "Offsite"] {  // two overlapping labelled highlights over the same week
+            prefs.addHighlight(Highlight(label: label, color: .blue,
+                                         start: CalendarDate(day: day(2026, 12, 7), indexer: indexer),
+                                         end: CalendarDate(day: day(2026, 12, 11), indexer: indexer)))
+        }
+        let data = TimelineData(model: model, store: store, prefs: prefs)
+        let frame = data.tilesFrame(size: CGSize(width: 1000, height: 700), text: TextCache())
+        let row = model.monthGrid.weeks.firstIndex { $0.contains(day(2026, 12, 9)) }!
+        let bars = frame.allDay[row]
+        XCTAssertEqual(bars.filter { $0.isHighlight && $0.id != "highlights-more" }.count, 1, "one pill row in a tile")
+        XCTAssertEqual(bars.first { $0.id == "highlights-more" }?.title, "+1")
+        let event = bars.first { $0.id == "trip" }
+        XCTAssertNotNil(event)
+        XCTAssertLessThan(event?.row ?? 99, Theme.Tiles.allDayMaxRows, "the event keeps a visible row")
     }
 }

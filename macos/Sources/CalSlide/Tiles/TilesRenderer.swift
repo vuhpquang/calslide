@@ -158,7 +158,11 @@ extension TimelineRenderer {
                     if !t.inMonth { ctx.setAlpha(1) }
                 }
             }
-            guard let content = frame.days[t.day], !content.timed.isEmpty else { continue }
+            // All-day bars this week's rows have no room for count in the tile's "+N more".
+            let hiddenCap = allDayRows(t.row)
+            let hidden = frame.allDay.indices.contains(t.row)
+                ? frame.allDay[t.row].filter { $0.row >= hiddenCap && $0.firstDay <= t.day && t.day <= $0.lastDay }.count : 0
+            guard let content = frame.days[t.day], !content.timed.isEmpty || (hidden > 0 && !frame.timeSlots) else { continue }
             let (top, bottom) = eventArea(t)
             guard bottom > top else { continue }
             if !t.inMonth {
@@ -191,7 +195,8 @@ extension TimelineRenderer {
                 }
             } else {
                 drawStacked(content, column: column, level: max(level, .tick), isCard: t.day == frame.cardDay,
-                            timeWidth: frame.timeWidth, p, ctx, top: top, bottom: bottom, hits: &hits)
+                            timeWidth: frame.timeWidth, p, ctx, top: top, bottom: bottom, hits: &hits,
+                            hiddenAllDay: hidden)
             }
             if !t.inMonth {
                 ctx.setAlpha(1)

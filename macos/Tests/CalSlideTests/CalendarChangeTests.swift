@@ -94,3 +94,19 @@ final class CalendarChangeTests: XCTestCase {
         XCTAssertEqual(frame.headers[newDec10]?.weekdayShort, "jeu.", "headers follow the new locale")
     }
 }
+
+extension CalendarChangeTests {
+    func testANotificationThatChangesNothingKeepsTheViewsAsTheyAre() async {
+        let cal = calendar("Asia/Ho_Chi_Minh")
+        let (env, _) = makeEnv(cal)
+        env.timeline.span = TimeSpan.month(containing: env.timeline.today, indexer: env.indexer)
+        await env.store.waitForLoads()
+        env.timeline.showDaySummary(day: env.timeline.today)
+        let generation = env.indexer.generation
+        let revision = env.store.revision
+        env.useCalendar(cal)
+        XCTAssertEqual(env.indexer.generation, generation)
+        XCTAssertEqual(env.store.revision, revision, "nothing was dropped or refetched")
+        XCTAssertNotNil(env.timeline.summaryDay, "the open summary stays")
+    }
+}
