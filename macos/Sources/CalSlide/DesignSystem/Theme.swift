@@ -40,9 +40,10 @@ enum Theme {
     static var accentChoice: AccentChoice { AccentState.shared.choice }
     /// The now line and the overlap dot.
     static let now = dynamic(light: 0xE5484D, dark: 0xFF6B6F)
-    /// Saturday/Sunday column wash.
+    /// Days-off column wash and the hours outside working time (Light is a step stronger so the work hours
+    /// stand out against it).
     static let weekend = NSColor(name: "calslide.weekend") { appearance in
-        isDark(appearance) ? NSColor(white: 1, alpha: 0.03) : NSColor(white: 0, alpha: 0.025)
+        isDark(appearance) ? NSColor(white: 1, alpha: 0.03) : NSColor(white: 0, alpha: 0.05)
     }
 
     /// The canvas behind the day columns.

@@ -71,6 +71,10 @@ enum Snapshot {
         await env.store.waitForLoads()
 
         for state in TimelineState.allCases {
+            if state == .appearanceDarkForced {
+                await renderForcedDark(env, dir: dir)
+                continue
+            }
             prepare(state, env)
             await env.store.waitForLoads()
             for (mode, appearance) in appearances {
@@ -141,10 +145,12 @@ enum Snapshot {
         renderHosted(dir, "settings-appearance-full", size: CGSize(width: settingsSize.width, height: 900),
                      SettingsPreview(env: env, updater: updater, pane: .appearance))
         // Settings → Appearance with the choice on Dark.
-        env.prefs.appearance = .dark
-        renderHosted(dir, "settings-appearance-dark-forced", size: settingsSize,
-                     SettingsPreview(env: env, updater: updater, pane: .appearance))
-        env.prefs.appearance = .system
+        for mode in [AppearanceMode.dark, .light] {
+            applyForced(mode, env)
+            renderHosted(dir, "settings-appearance-\(mode.rawValue)-forced", size: settingsSize, forced: true,
+                         SettingsPreview(env: env, updater: updater, pane: .appearance))
+        }
+        applyForced(.system, env)
         // The About window at its own fitting size (it once collapsed to 170 pt in another app).
         renderHosted(dir, "about", size: nil, expectWidth: ShellTokens.Size.aboutWidth,
                      AboutView(app: .calSlide, updater: updater))
@@ -154,7 +160,17 @@ enum Snapshot {
 
     /// A SwiftUI view in a hosting view at `size` (nil: its fitting size), drawn offscreen per appearance.
     private static func renderHosted<V: View>(_ dir: URL, _ name: String, size: CGSize?, expectWidth: CGFloat? = nil,
-                                              _ view: V) {
+                                              forced: Bool = false, _ view: V) {
+        if forced {
+            // No appearance of its own: the window inherits `NSApp.appearance`, as in the app.
+            let root = size.map { AnyView(view.frame(width: $0.width, height: $0.height)) } ?? AnyView(view)
+            let host = NSHostingView(rootView: root
+                .background(Color(nsColor: .windowBackgroundColor))
+                .environment(\.controlActiveState, .key))
+            host.frame = CGRect(origin: .zero, size: size ?? host.fittingSize)
+            capture(host, appearance: nil, settle: 0.6, to: dir.appendingPathComponent("\(name).png"))
+            return
+        }
         for (mode, appearance) in appearances {
             let scheme: ColorScheme = appearance == .darkAqua ? .dark : .light
             let root = size.map { AnyView(view.frame(width: $0.width, height: $0.height)) } ?? AnyView(view)
@@ -292,9 +308,7 @@ enum Snapshot {
             env.prefs.timeSlots = true
             env.prefs.hourRange = HourRange(start: 8, end: 20)
         case .appearanceDarkForced:
-            // The choice itself; each render still sets its own window appearance, so this state is about the
-            // pref being "dark" while the window is drawn light too (the pane below shows it selected).
-            env.prefs.appearance = .dark
+            // Rendered by `renderForcedDark`, through the app's own `followAppearance()`.
             model.pose(focus: Double(today) + 0.5, progress: 1)
         case .workingTimeSlots:
             // Time slots over 06:00–22:00, work days Monday–Thursday so Friday reads as a day off too.
@@ -308,8 +322,39 @@ enum Snapshot {
         }
     }
 
+    /// Sets the appearance pref and applies it exactly as the app does (`followAppearance()` →
+    /// `NSApp.appearance`), then lets the run loop settle.
+    private static func applyForced(_ mode: AppearanceMode, _ env: AppEnvironment) {
+        env.prefs.appearance = mode
+        env.followAppearance()
+        spin(0.3)
+    }
+
+    /// Appearance = Dark through the real path, whatever the system is: the renders set no appearance of their
+    /// own, so they come out dark only if `NSApp.appearance` reaches the canvas and the SwiftUI content.
+    private static func renderForcedDark(_ env: AppEnvironment, dir: URL) async {
+        // Dark, and Light too: this Mac may already be in Dark Mode, where only Light proves anything.
+        for mode in [AppearanceMode.dark, .light] { await renderForced(mode, env, dir: dir) }
+    }
+
+    private static func renderForced(_ mode: AppearanceMode, _ env: AppEnvironment, dir: URL) async {
+        let name = "appearance-\(mode.rawValue)-forced"
+        prepare(.appearanceDarkForced, env)
+        await env.store.waitForLoads()
+        applyForced(mode, env)
+        renderTimeline(env, appearance: nil, to: dir.appendingPathComponent("\(name)-canvas.png"))
+        let tuesday = env.timeline.today - 1
+        if let event = env.store.dayEvents(tuesday).timed.first {
+            let detail = EventDetail(event: event, calendars: env.store.calendars, indexer: env.indexer,
+                                     timeString: TimelineData(model: env.timeline, store: env.store, prefs: env.prefs).timeString)
+            renderSwiftUI(EventDetailView(detail: detail), appearance: nil,
+                          to: dir.appendingPathComponent("\(name)-detail-popover.png"))
+        }
+        applyForced(.system, env)
+    }
+
     /// The overview band over the canvas (timeline or tiles, by the view pref), like the window's content.
-    private static func renderTimeline(_ env: AppEnvironment, appearance: NSAppearance.Name, handles: Bool = false,
+    private static func renderTimeline(_ env: AppEnvironment, appearance: NSAppearance.Name?, handles: Bool = false,
                                        to url: URL) {
         let size = contentSize
         let container = FlippedView(frame: CGRect(origin: .zero, size: size))
@@ -325,23 +370,25 @@ enum Snapshot {
         capture(container, appearance: appearance, to: url)
     }
 
-    private static func renderSwiftUI<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) {
+    private static func renderSwiftUI<V: View>(_ view: V, appearance: NSAppearance.Name?, to url: URL) {
         let hosting = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
-        hosting.appearance = NSAppearance(named: appearance)
+        hosting.appearance = appearance.flatMap { NSAppearance(named: $0) }
         hosting.frame = CGRect(origin: .zero, size: hosting.fittingSize)
         capture(hosting, appearance: appearance, to: url)
     }
 
-    private static func capture(_ view: NSView, appearance: NSAppearance.Name, settle: TimeInterval = 0.3,
+    /// `appearance` nil: the window has none of its own and inherits `NSApp.appearance` (the forced path).
+    private static func capture(_ view: NSView, appearance: NSAppearance.Name?, settle: TimeInterval = 0.3,
                                 to url: URL) {
         let window = SnapshotWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: appearance)
+        window.appearance = appearance.flatMap { NSAppearance(named: $0) }
         window.contentView = view
         RunLoop.current.run(until: Date().addingTimeInterval(settle))
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        if appearance == nil { print("snapshot: \(url.lastPathComponent) effective appearance: \(view.effectiveAppearance.name.rawValue)") }
         print("snapshot: \(url.lastPathComponent) \(Int(view.bounds.width))×\(Int(view.bounds.height))")
         window.contentView = nil
     }

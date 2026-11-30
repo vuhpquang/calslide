@@ -76,7 +76,7 @@ private struct WorkingTimeSection: View {
             LabeledContent("Work days") {
                 HStack(spacing: Theme.Space.xs) {
                     ForEach(weekdays, id: \.self) { day in
-                        Toggle(calendar.veryShortStandaloneWeekdaySymbols[day - 1], isOn: Binding(
+                        Toggle(calendar.shortStandaloneWeekdaySymbols[day - 1], isOn: Binding(
                             get: { prefs.workDays.contains(day) },
                             set: { on in
                                 if on { prefs.workDays.insert(day) } else { prefs.workDays.remove(day) }

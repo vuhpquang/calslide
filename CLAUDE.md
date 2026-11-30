@@ -29,8 +29,8 @@ swift build -c release && CALSLIDE_BENCH=1 .build/release/CalSlide     # timelin
 The slide must hold 120 Hz: a timeline frame (frame build + draw) has an 8.3 ms p95 budget.
 `CALSLIDE_BENCH=1` sweeps the open day across a 31-day month (120 steps × 3) at 1180 × 622 pt, 2×, then
 the open tile across the month grid row by row, and prints p50/p95. Release build, 2026-11-29 (Apple
-silicon, 0.2.0 with the off-hours wash on): **timeline stacked p50 2.2 ms / p95 2.7 ms; time slots p50 3.6 ms /
-p95 4.3 ms; tiles stacked p50 3.2 ms / p95 3.8 ms; tiles time slots p50 2.9 ms / p95 3.3 ms** (before 0.2.0:
+silicon, 0.2.0 with the off-hours wash on): **timeline stacked p50 2.2 ms / p95 2.5 ms; time slots p50 3.3 ms /
+p95 3.8 ms; tiles stacked p50 3.6 ms / p95 4.2 ms; tiles time slots p50 3.0 ms / p95 3.4 ms** (before 0.2.0:
 2.3 / 3.1 / 3.4 / 2.6 ms p95); the frame build is ~0.02 ms (everything
 per-day is cached per store revision). Tiles stacked costs most: ~35 tiles of text whose truncation
 changes as the slide resizes them (truncated lines are cached per 2 pt width bucket).
@@ -63,7 +63,7 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
 - Appearance and working time (0.2.0): `calslide.appearance` (`system`/`light`/`dark`) is applied through
   `AppEnvironment.followAppearance()` (`NSApp.appearance`), not by `Prefs`. `calslide.workDays` (Calendar
   weekdays, may be empty), `calslide.workStart` / `workEnd` (minutes, 30-min steps, invalid → 540 / 1080),
-  `calslide.shadeOffHours`; `calslide.shadeWeekends` keeps its key (UI: "Shade days off"). Days off come from
+  `calslide.shadeOffHours`; `calslide.shadeWeekends` keeps its key (UI: "Shade days off"). Forced-appearance snapshots (`appearance-{dark,light}-forced-*`) render with no appearance of their own, so a Mac already in Dark Mode is only proven by the Light ones. Days off come from
   the work days (`DayHeader.isDayOff`, cached per `workDays`), not the locale's weekend. Logic in
   `CalSlideCore/WorkingTime`.
 
