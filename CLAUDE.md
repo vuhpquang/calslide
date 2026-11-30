@@ -71,7 +71,8 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
   `max(end, start + minSpan)` where `TimelineData.minSpan` = (`Slots.minBlock` + gridLine) / hour-area height
   for full-detail columns (`minTick` otherwise), so a 30-minute item drawn 16 pt tall can't paint over the
   next one. Cached slot days carry `minSpanKey` and are rebuilt when it changes (resize, tick ↔ full). Tiles
-  still lay out on real extents (their ticks are 2 pt).
+  derive it from each tile's event-area height and slot level (`tilesFrame`), so most tiles (2 pt ticks) are
+  unchanged. The year band and density bars ignore done tasks (`busyHours`, `allDayColor`).
 - ZenTask tasks (0.2.0, **not advertised**: no README, portfolio, App Depot or release-notes mention).
   ZenTask's Mac app writes `~/Library/Application Support/ZenTask/calendar-feed.json` (Debug builds
   `ZenTask-dev/`; version 1, `JSONEncoder` `.sortedKeys`, `color` omitted when nil, replaced atomically about

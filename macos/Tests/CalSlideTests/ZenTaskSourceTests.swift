@@ -107,13 +107,29 @@ final class ZenTaskSourceTests: XCTestCase {
         store.ensureLoaded(days: dec9...(dec9 + 2))
         await store.waitForLoads()
         XCTAssertEqual(store.dayEvents(dec9).timed.map(\.id), ["a", "c"])
-        XCTAssertEqual(store.busyHours(dec9), 0.5 + 1, accuracy: 1e-9)
+        XCTAssertEqual(store.busyHours(dec9), 0.5, accuracy: 1e-9, "the done task 'c' doesn't count")
         store.setCalendar("zentask:inbox", hidden: true)
         XCTAssertEqual(store.dayEvents(dec9).timed.map(\.id), ["c"])
-        XCTAssertEqual(store.busyHours(dec9), 1, accuracy: 1e-9)
+        XCTAssertEqual(store.busyHours(dec9), 0, accuracy: 1e-9)
         store.setCalendar("zentask:home", hidden: true)
         XCTAssertEqual(store.dayEvents(dec9).timed, [])
         XCTAssertEqual(store.busyHours(dec9), 0)
+    }
+
+    func testDoneTasksDontColourTheYearBand() async throws {
+        let json = """
+        {"version":1,"lists":[{"id":"l","name":"L","color":"#112233"}],"items":[
+         {"id":"d","taskId":"d","listId":"l","title":"Done","start":\(ms(2026, 12, 9)),"end":\(ms(2026, 12, 10)),"allDay":true,"done":true},
+         {"id":"o","taskId":"o","listId":"l","title":"Open","start":\(ms(2026, 12, 10)),"end":\(ms(2026, 12, 11)),"allDay":true,"done":false}]}
+        """
+        try write(json)
+        let (combined, _, _) = makeCombined()
+        let store = CalendarStore(source: combined, indexer: indexer, prefs: prefs)
+        let dec9 = indexer.index(of: indexer.calendar.date(from: DateComponents(year: 2026, month: 12, day: 9))!)
+        store.ensureLoaded(days: dec9...(dec9 + 2))
+        await store.waitForLoads()
+        XCTAssertNil(store.allDayColor(dec9), "only a done task that day")
+        XCTAssertNotNil(store.allDayColor(dec9 + 1))
     }
 
     func testMultiDayAllDayAndMidnightCrossingBucketOnEveryDay() async throws {

@@ -95,12 +95,31 @@ final class TimelineData {
         var headerMap: [Int: DayHeader] = [:]
         days.reserveCapacity(tiles.count)
         headerMap.reserveCapacity(tiles.count)
-        for t in tiles {
-            days[t.day] = content(t.day, slots: slots)
-            headerMap[t.day] = header(t.day)
-        }
         let weeks = model.monthGrid.weeks
         let allDay = weeks.map { week in weekAllDayBars(week[0]...week[week.count - 1]) }
+        let cardRow = model.cardDay.flatMap { day in tiles.first { $0.day == day }?.row }
+        for t in tiles {
+            var span = 0.0
+            if slots {
+                // The tile's hour area as `drawTiles` computes it (`eventArea`): under the date and the all-day
+                // rows, down to the card inset; the open tile keeps `contentInset` at the bottom.
+                typealias T = Theme.Tiles
+                let rows = allDay.indices.contains(t.row)
+                    ? min(allDay[t.row].rows, t.row == cardRow ? Theme.Size.allDayMaxRows : T.allDayMaxRows) : 0
+                let isCard = t.day == model.cardDay
+                let top = T.dateLine + (rows > 0 ? CGFloat(rows) * Theme.Size.allDayRow + Theme.Row.gap : 0)
+                let height = t.rect.height - top - Theme.Size.cardInset.height - (isCard ? Theme.Size.contentInset : 0)
+                let level = DetailLevel.forColumnWidth(t.rect.width)
+                let hourHeight = height / CGFloat(max(hours.upperBound - hours.lowerBound, 1))
+                // `.full` blocks (min 16 pt) only where `drawTiles` draws them: not in the open tile's agenda
+                // (a thin rail there) and only where an hour is tall enough for a title.
+                let drawn: DetailLevel = (isCard && level == .full) || hourHeight < Theme.Slots.titleMinHeight
+                    ? .tick : max(level, .tick)
+                span = Self.minSpan(level: drawn, height: height)
+            }
+            days[t.day] = content(t.day, slots: slots, minSpan: span)
+            headerMap[t.day] = header(t.day)
+        }
         let today = model.today
         return TilesFrame(size: size, tiles: tiles, today: today, cardDay: model.cardDay, timeSlots: slots,
                           weekNumbers: prefs.weekNumbers, nowFraction: slots ? nowFraction(today) : nil,

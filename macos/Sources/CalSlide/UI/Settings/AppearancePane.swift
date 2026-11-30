@@ -115,9 +115,10 @@ private struct WorkingTimeSection: View {
         }
     }
 
-    /// "9:30" / "9:30 AM" / "09:30" for `minutes` after midnight, in the chosen time format; 24:00 reads as
-    /// the end of the day.
+    /// "9:30" / "9:30 AM" / "09:30" for `minutes` after midnight, in the chosen time format; the end of the
+    /// day (24:00) reads "Midnight", not the next day's 00:00.
     private static func label(_ minutes: Int, prefs: Prefs, calendar: Calendar) -> String {
+        if minutes >= 1440 { return String(localized: "Midnight") }
         let midnight = calendar.startOfDay(for: Date())
         let date = calendar.date(byAdding: .minute, value: minutes, to: midnight) ?? midnight
         return prefs.timeFormat.formatter(calendar: calendar).string(from: date)

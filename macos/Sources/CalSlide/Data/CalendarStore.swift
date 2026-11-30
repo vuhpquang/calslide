@@ -273,12 +273,13 @@ final class CalendarStore {
         return bucketed[day] ?? DayEvents(day: day, allDay: [], timed: [])
     }
 
-    /// Hours of `day` covered by visible timed events, overlaps counted once, clipped to the day.
+    /// Hours of `day` covered by visible timed events, overlaps counted once, clipped to the day. Done tasks
+    /// (ZenTask) don't count: the year band shows what is still ahead or was a real appointment.
     func busyHours(_ day: Int) -> Double {
         let range = indexer.dayRange(day)
         var total = 0.0
         var current: Range<Date>?
-        for e in dayEvents(day).timed {  // sorted by start, so clipped starts are ordered too
+        for e in dayEvents(day).timed where !e.isDone {  // sorted by start, so clipped starts are ordered too
             let s = max(e.start, range.lowerBound), end = min(e.end, range.upperBound)
             guard end > s else { continue }
             if let c = current, s <= c.upperBound {
@@ -294,7 +295,7 @@ final class CalendarStore {
 
     /// The calendar colour of the day's first visible all-day event (by start, then title), nil if none.
     func allDayColor(_ day: Int) -> RGBA? {
-        let first = dayEvents(day).allDay.min { ($0.start, $0.title) < ($1.start, $1.title) }
+        let first = dayEvents(day).allDay.filter { !$0.isDone }.min { ($0.start, $0.title) < ($1.start, $1.title) }
         return first.flatMap { colors[$0.calendarID] }
     }
 
