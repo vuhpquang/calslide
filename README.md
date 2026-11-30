@@ -23,6 +23,10 @@ subscribed calendars — and never changes them.
 - **Your colors.** Pick an accent color; events keep their calendar colors. Follow the system, or keep
   CalSlide Light or Dark.
 - **Working time.** Pick your work days and hours; days off and the hours outside work are shaded.
+- **What's in this day.** Double-click a day (or press Space) for a summary: how busy it is, the free
+  time in your working hours, every event in order and a ribbon of the whole day.
+- **Highlight your own days.** Right-click a day, or drag across the dates, to mark a trip, a deadline or a
+  holiday with a label and a color.
 - **Choose which calendars show** from the sidebar (`⌥⌘S`) or Settings.
 
 ![Settings → Appearance](docs/images/settings-appearance.png)
