@@ -81,6 +81,7 @@ extension TimelineCanvas {
     /// Opens the editor over `highlight`; `selecting` is shown in the accent while it is open.
     func openEditor(for highlight: Highlight, isNew: Bool, selecting range: ClosedRange<Int>) {
         guard window != nil else { return }
+        Usage.opened(.highlightEditor)
         model.closeCards()
         model.setSelection(range)
         let prefs = self.prefs

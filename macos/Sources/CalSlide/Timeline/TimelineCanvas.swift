@@ -199,6 +199,7 @@ class TimelineCanvas: NSView {
         let selected = calendars.selectedEventID
         if selected != details.eventID {
             if let selected, let event = calendars.event(selected), window != nil {
+                Usage.opened(.eventDetails)
                 let rect = model.hitRegions.last(where: { $0.eventID == selected })?.rect
                     ?? CGRect(origin: pointer ?? CGPoint(x: bounds.midX, y: bounds.midY),
                               size: CGSize(width: Theme.Size.gridLine, height: Theme.Size.gridLine))

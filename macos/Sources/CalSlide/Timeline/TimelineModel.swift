@@ -314,6 +314,7 @@ final class TimelineModel {
     /// Zoom belongs to the Timeline: Tiles ignores it.
     func zoom(by factor: Double, at x: Double, width: Double) {
         guard width > 0, !isTiles else { return }
+        Usage.opened(.zoom)
         self.width = width
         span = span.zoomed(by: factor, anchor: zoomAnchor(default: x / width))
         closeCards()
@@ -326,8 +327,12 @@ final class TimelineModel {
 
     func key(_ k: TimelineKey) {
         switch k {
-        case .left: if isTiles { turnMonth(-1) } else { span = span.paged(-1); closeCards() }
-        case .right: if isTiles { turnMonth(1) } else { span = span.paged(1); closeCards() }
+        case .left:
+            Usage.opened(.pageNavigation)
+            if isTiles { turnMonth(-1) } else { span = span.paged(-1); closeCards() }
+        case .right:
+            Usage.opened(.pageNavigation)
+            if isTiles { turnMonth(1) } else { span = span.paged(1); closeCards() }
         case .today: goToToday()
         case .zoomIn: zoomByKey(Tuning.keyZoom)
         case .zoomOut: zoomByKey(1 / Tuning.keyZoom)
@@ -348,6 +353,7 @@ final class TimelineModel {
 
     private func zoomByKey(_ factor: Double) {
         guard !isTiles else { return }
+        Usage.opened(.zoom)
         span = span.zoomed(by: factor, anchor: zoomAnchor(default: 0.5))
         closeCards()
     }
@@ -355,6 +361,7 @@ final class TimelineModel {
     /// Timeline: today a third of the way in, like the prototype (some past for context, mostly what's
     /// coming). Tiles: today's month.
     func goToToday() {
+        Usage.opened(.today)
         if isTiles {
             showMonth(containing: today)
             return
@@ -399,6 +406,7 @@ final class TimelineModel {
         switch interaction {
         case .slide:
             if slideX == nil || progress == 0 {
+                Usage.opened(.dayOpened)
                 slideX = SpringValue(target.x)
                 slideY = target.y.map { SpringValue($0) }
             }
@@ -446,6 +454,7 @@ final class TimelineModel {
         let first = Double(indexer.index(of: jan1))
         let days = Double(indexer.index(of: next)) - first
         let f = min(max(fraction, 0), 1 - 0.5 / days)
+        Usage.opened(.yearBand)
         span = TimeSpan(start: first + f * days - span.dayCount / 2, dayCount: span.dayCount)
         closeCards()
     }
@@ -489,6 +498,7 @@ final class TimelineModel {
 
     /// Opens the summary of `day` and makes sure the view shows it.
     func showDaySummary(day: Int) {
+        Usage.opened(.daySummary)
         closeCards()
         summaryDay = day
         reveal(day)
@@ -523,6 +533,7 @@ final class TimelineModel {
     }
 
     func setInteraction(_ interaction: Interaction) {
+        if prefs.interaction != interaction { Usage.opened(.interactionMode) }
         prefs.interaction = interaction
         resetSlide()
     }
@@ -531,6 +542,7 @@ final class TimelineModel {
     /// the Timeline comes back to its own span (moved along if Tiles turned the month).
     func setView(_ view: ViewMode) {
         guard prefs.view != view else { return }
+        Usage.opened(view == .tiles ? .viewTiles : .viewTimeline)
         closeCards()
         prefs.view = view
         resetSlide()
@@ -649,6 +661,7 @@ final class TimelineModel {
 
     /// Click mode opens and closes at once (the slide is Slide mode's motion).
     private func setOpenDay(_ day: Int?) {
+        if day != nil { Usage.opened(.dayOpened) }
         var position: (x: Double, y: Double?)?
         if let day {
             if isTiles {

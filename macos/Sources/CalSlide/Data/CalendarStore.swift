@@ -237,6 +237,7 @@ final class CalendarStore {
 
     /// Shows or hides a calendar (saved in `prefs.hiddenCalendars`).
     func setCalendar(_ id: String, hidden: Bool) {
+        Usage.opened(.calendarFilter)
         if hidden {
             prefs.hiddenCalendars.insert(id)
         } else {
@@ -247,6 +248,7 @@ final class CalendarStore {
 
     /// Shows or hides several calendars at once (a whole account in the sidebar).
     func setCalendars(_ ids: [String], hidden: Bool) {
+        Usage.opened(.calendarFilter)
         if hidden {
             prefs.hiddenCalendars.formUnion(ids)
         } else {

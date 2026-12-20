@@ -27,6 +27,7 @@ struct CalSlideApp: App {
         Settings {
             SettingsShell(app: .calSlide, updater: Updater.shared, panes: CalSlideSettings.panes(env: .shared),
                           selection: $settingsPane, onWhatsNew: { Shell.showWhatsNew() })
+                .onAppear { Usage.opened(.settings) }
         }
     }
 }
@@ -87,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        Shell.startTelemetry()
         ZoomInAlternate.install(menu: .shared)
         Updater.shared.startAutomaticChecks()
         WhatsNewTracker.shared.evaluateLaunch()

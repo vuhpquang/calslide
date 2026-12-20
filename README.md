@@ -42,9 +42,14 @@ macOS 26 or later. An Android version is planned.
 
 ## Privacy
 
-CalSlide only reads your calendars, on your Mac. It never creates, edits or deletes an event, and
-nothing is uploaded anywhere; the only network request is the update check against this repository's
-GitHub releases. The screenshots above use made-up calendars.
+CalSlide only reads your calendars, on your Mac. It never creates, edits or deletes an event, and your
+calendar data never leaves your Mac. It makes two kinds of network request: the update check against this
+repository's GitHub releases, and anonymous usage data sent to `pulse.vuhpquang.com` — app launches and
+updates, which features are opened (for example "day summary" or "zoom"), the app and macOS version, Mac
+model, screen size, language and time zone, with a random install ID. Never calendar names, event titles,
+dates or anything else from your calendars, and never your IP address (the server derives a city-level
+location from it and discards it). Turn it off in Settings → Updates → "Share anonymous usage data".
+The screenshots above use made-up calendars.
 
 ## Building
 

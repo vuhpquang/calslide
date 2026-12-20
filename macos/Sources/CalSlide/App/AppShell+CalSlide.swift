@@ -1,9 +1,11 @@
 // App/AppShell+CalSlide.swift — CalSlide's values for the shared app shell (Vendor/app-shell):
-// who it is, where its releases are (GitHub "Latest", CalSlide.dmg), where its update settings live.
+// who it is, where its releases are (GitHub "Latest", CalSlide.dmg), where its update settings live, and its
+// usage analytics source (Pulse, `calslide`).
 import AboutKit
 import AppKit
 import AppShellCore
 import SwiftUI
+import TelemetryKit
 import UpdaterKit
 
 extension AppIdentity {
@@ -35,7 +37,15 @@ enum Shell {
         WhatsNewWindow.show(app: .calSlide, version: AppIdentity.calSlide.version, tracker: WhatsNewTracker.shared)
     }
 
+    /// Anonymous usage analytics to Pulse (source = the App Depot slug). Records `app_launched` (and
+    /// `app_updated`); Settings → Updates gets the "Share anonymous usage data" switch. Not for headless runs.
+    static func startTelemetry() {
+        Telemetry.configure(source: "calslide", identity: .calSlide,
+                            settings: UserDefaultsTelemetrySettings(defaults: CalSlideDefaults.store))
+    }
+
     static func showAbout() {
+        Usage.opened(.about)
         AboutWindow.show(app: .calSlide, updater: Updater.shared, onWhatsNew: { showWhatsNew() })
     }
 }
