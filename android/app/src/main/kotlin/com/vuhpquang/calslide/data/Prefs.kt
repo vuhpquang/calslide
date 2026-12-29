@@ -32,6 +32,15 @@ class Prefs(context: Context) {
     var autoCheck by flag("updates.autoCheck", true)
     var shareUsage by flag("shareUsage", true)
 
+    private var sidebarState by mutableStateOf(if (store.contains("sidebar")) store.getBoolean("sidebar", false) else null)
+    /** Calendars beside the timeline: what the owner picked, null until they do. */
+    var sidebar: Boolean?
+        get() = sidebarState
+        set(v) {
+            sidebarState = v
+            store.edit().apply { if (v == null) remove("sidebar") else putBoolean("sidebar", v) }.apply()
+        }
+
     private var hoursState by mutableStateOf(HourRange.sanitized(store.getInt("hourStart", 0), store.getInt("hourEnd", 24)))
     var hours: HourRange
         get() = hoursState

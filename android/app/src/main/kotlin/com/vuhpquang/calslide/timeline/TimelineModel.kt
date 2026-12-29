@@ -55,7 +55,23 @@ class TimelineModel(
         private set
     /** Set while drawing the open day: how far it can scroll. */
     var maxScroll = 0f
-    var selected by mutableStateOf<CalEvent?>(null)
+
+    private var selectedEvent by mutableStateOf<CalEvent?>(null)
+    /** The event whose details show. Meanwhile a hovering pointer moves nothing, so the details stay beside it. */
+    var selected: CalEvent?
+        get() = selectedEvent
+        set(v) {
+            selectedEvent = v
+            if (v != null && leaving > 0) {
+                leaving = 0.0
+                heldHover = true
+                heldX = null
+            }
+            if (v == null && heldHover) {
+                heldHover = false
+                hover(heldX)
+            }
+        }
 
     /** Fires as a sliding finger opens another day. */
     var onDayTick: () -> Unit = {}
@@ -71,28 +87,44 @@ class TimelineModel(
     private var touchX = 0.0
     private var edgeArmed = false
     private var moving = false
+    private var wide = false
+    /** A pointer hovers over the days, at [hoverX] unless something else moved the open day since. */
+    private var hovering = false
+    private var hoverX: Double? = null
+    /** Seconds until a pointer that went away closes its day; 0 while none is leaving. */
+    private var leaving = 0.0
+    private var heldHover = false
+    private var heldX: Double? = null
+    /** The other window class's span, and the day it was read around. */
+    private var parked: Pair<Int, TimeSpan>? = null
 
     val indexer: DayIndexer get() = store.data.value.indexer
     val todayIndex: Int get() = indexer.index(today())
-    private val wide: Boolean get() = width >= SlideStyle.COMPACT_BELOW
     val openProgress: Double get() = openness.value
     val focusDay: Double get() = focus.value
     val isSliding: Boolean get() = touch != null
 
     // MARK: size and saved state
 
-    fun setWidth(dp: Double) {
-        if (dp <= 0 || dp == width) return
+    /** [dp] is what the days have; [isWide] goes by the window, so the hours or the calendars never change the zoom. */
+    fun setWidth(dp: Double, isWide: Boolean) {
+        if (dp <= 0 || (dp == width && isWide == wide)) return
         val before = width
         val wasWide = wide
         width = dp
+        wide = isWide
         if (!ready) {
             restore()
         } else if (before > 0 && wasWide != wide) {
-            // Folded ↔ unfolded: that screen's own zoom, around the day being read.
-            val count = prefs.spanDays(wide) ?: defaultDays()
+            // Folded ↔ unfolded, split ↔ full: that size's own zoom, around the day being read. Coming back
+            // without having gone anywhere finds the same days again.
+            val here = TimeSpan(start.target, days.target)
             val anchor = openDay ?: middleDay()
-            place(span.copy(dayCount = count).centered(anchor).aligned())
+            val back = parked?.takeIf { it.first == anchor }?.second
+            val count = prefs.spanDays(wide) ?: defaultDays()
+            val next = back ?: span.copy(dayCount = count).centered(anchor).aligned()
+            place(next)
+            parked = (openDay ?: middleDay()) to here
         }
         frame++
     }
@@ -138,7 +170,7 @@ class TimelineModel(
     // MARK: layout
 
     fun columns(): List<Column> =
-        ColumnLayout.columns(span, width, focus.value, openness.value, SlideStyle.forWidth(width))
+        ColumnLayout.columns(span, width, focus.value, openness.value, SlideStyle.forWidth(width, wide))
 
     private fun middleDay(): Int = floor(span.start + span.dayCount / 2).toInt()
 
@@ -170,6 +202,7 @@ class TimelineModel(
 
     fun open(day: Int) {
         used(Feature.DayOpened)
+        hoverX = null
         if (openDay != day) scroll = 0f
         openDay = day
         if (openness.value == 0.0) focus.snap(day + 0.5) else focus.target = day + 0.5
@@ -189,11 +222,131 @@ class TimelineModel(
         open(day)
     }
 
+    // MARK: a pointer over the days
+
+    /**
+     * A pen or mouse is at [x] dp (null: it went away). As on the Mac, the day under it opens and the day closes
+     * when it leaves, or points at the hours. A finger can't hover, so a day it opened stays open until a pointer
+     * takes over.
+     */
+    fun hover(x: Double?) {
+        if (selected != null) {
+            heldHover = true
+            heldX = x
+            return
+        }
+        if (x == null) {
+            hoverX = null
+            // Pens drop out for a few frames, also right before and after they touch.
+            if (hovering && leaving == 0.0) leaving = LEAVE_AFTER
+            wake()
+            return
+        }
+        leaving = 0.0
+        hovering = true
+        if (x < 0 || x >= width) {
+            hoverX = null
+            if (openDay != null) close()
+            return
+        }
+        hoverX = x
+        follow(x)
+        kick()
+    }
+
+    /** A pen or a mouse button went down: whatever hovered there has not left. True when something did. */
+    fun pointerDown(): Boolean {
+        leaving = 0.0
+        return hovering
+    }
+
+    /**
+     * A pen or a mouse button let go. [hovered]: it was hovering before it pressed, so it is about to hover again
+     * or has left. A pen that can't hover leaves its day open, like a finger.
+     */
+    fun pointerUp(hovered: Boolean) {
+        if (hovered) return hover(null)
+        hovering = false
+        hoverX = null
+        save()
+    }
+
+    fun penSeen() = used(Feature.PenHover)
+
+    /** Fingers take over from a pointer. */
+    private fun dropPointer() {
+        hovering = false
+        hoverX = null
+        leaving = 0.0
+    }
+
+    private fun follow(x: Double) {
+        val day = ColumnLayout.columnAt(columns(), x)?.day ?: return
+        if (openness.target == 1.0 && day == openDay) return
+        if (day != openDay) {
+            scroll = 0f
+            openDay = day
+            used(Feature.DayOpened)
+        }
+        if (openness.value == 0.0) focus.snap(day + 0.5) else focus.target = day + 0.5
+        openness.target = 1.0
+    }
+
+    // MARK: wheel, trackpad and keys
+
+    /** A page of days earlier or later. */
+    fun page(direction: Int) {
+        used(Feature.Navigation)
+        val next = TimeSpan(start.target, days.target).paged(direction).aligned()
+        moveTo(next)
+        openDay?.let { if (hoverX == null && it !in next.visibleDays) close() }
+        save()
+    }
+
+    /** Sideways scrolling, in dp (positive: later days). [settleScroll] ends it. */
+    fun scrollDays(dx: Double) {
+        if (width <= 0) return
+        moveTo(TimeSpan(start.target, days.target).panned(dx / width * days.target))
+    }
+
+    /** Scrolling up and down zooms around the pointer, as on the Mac (positive dp: more days). */
+    fun scrollZoom(dy: Double, x: Double) {
+        if (width <= 0) return
+        moveTo(TimeSpan(start.target, days.target).zoomed(kotlin.math.exp(dy * ZOOM_PER_DP), x / width))
+    }
+
+    /** A trackpad pinch, [factor] > 1 with the fingers moving apart. */
+    fun pinch(factor: Double, x: Double) {
+        if (width <= 0) return
+        moveTo(TimeSpan(start.target, days.target).zoomed(1 / factor, x / width))
+    }
+
+    /** The wheel rests: whole days again. */
+    fun settleScroll() {
+        val count = Math.round(days.target).toDouble()
+        used(if (count == days.target) Feature.Navigation else Feature.Zoom)
+        val next = TimeSpan(Math.round(start.target).toDouble(), count)
+        moveTo(next)
+        openDay?.let { if (hoverX == null && it !in next.visibleDays) close() }
+        save()
+    }
+
+    /** What Esc does on the timeline; false when nothing was open. */
+    fun closeOne(): Boolean {
+        when {
+            selected != null -> selected = null
+            openDay != null -> { hoverX = null; close(); save() }
+            else -> return false
+        }
+        return true
+    }
+
     // MARK: the slide
 
     fun beginSlide(x: Double) {
         val at = SlideTouch.drawn(x, columns()) ?: return
         halt()
+        dropPointer()
         touch = SlideTouch(x, at)
         touchX = x
         edgeArmed = SlideTouch.edgePan(x, width, span.dayCount) == 0.0
@@ -234,6 +387,7 @@ class TimelineModel(
     /** Fingers move the strip itself: the open day folds away so dates stay glued to them. */
     fun beginMove() {
         halt()
+        hoverX = null
         openness.target = 0.0
         kick()
     }
@@ -277,6 +431,7 @@ class TimelineModel(
     fun jump(day: Int) {
         used(Feature.YearBand)
         halt()
+        hoverX = null
         openness.target = 0.0
         openDay = null
         place(span.centered(day).aligned())
@@ -313,8 +468,12 @@ class TimelineModel(
         save()
     }
 
+    val canZoomIn: Boolean get() = span.dayCount > TimeSpan.MIN_DAYS + 0.01
+    val canZoomOut: Boolean get() = span.dayCount < TimeSpan.MAX_DAYS - 0.01
+
     fun zoomBy(factor: Double) {
-        val s = span.zoomed(factor, ((openDay ?: middleDay()) + 0.5 - span.start) / span.dayCount)
+        used(Feature.Zoom)
+        val s = TimeSpan(start.target, days.target).let { it.zoomed(factor, ((openDay ?: middleDay()) + 0.5 - it.start) / it.dayCount) }
         moveTo(TimeSpan(Math.round(s.start).toDouble(), Math.round(s.dayCount).toDouble()))
         save()
     }
@@ -355,6 +514,8 @@ class TimelineModel(
         if (reduceMotion && touch == null) {
             for (s in listOf(focus, openness, start, days)) s.snap(s.target)
             span = TimeSpan(start.value, days.value)
+            hoverX?.let(::follow)
+            focus.snap(focus.target)
             frame++
         }
         wake()
@@ -362,6 +523,17 @@ class TimelineModel(
 
     /** One step; true while something still moves. */
     internal fun advance(dt: Double): Boolean {
+        if (leaving > 0) {
+            leaving -= dt
+            if (leaving <= 0) {
+                leaving = 0.0
+                hovering = false
+                if (openDay != null) {
+                    close()
+                    save()
+                }
+            }
+        }
         val t = touch
         var edge = 0.0
         if (t != null && edgeArmed) {
@@ -384,13 +556,18 @@ class TimelineModel(
             days.step(dt, GLIDE_OMEGA)
             span = TimeSpan(start.value, days.value)
         }
+        // Opening a day moves the others, and so does a glide: a pointer that rests still ends up inside the open day.
+        hoverX?.let(::follow)
         frame++
-        return edge != 0.0 || !(focus.settled && openness.settled && start.settled && days.settled)
+        return leaving > 0 || edge != 0.0 || !(focus.settled && openness.settled && start.settled && days.settled)
     }
 
     private companion object {
         /** How far a flick carries, in seconds of its speed. */
         const val GLIDE = 0.28
         const val GLIDE_OMEGA = 14.0
+        /** The Mac's zoom per scrolled point. */
+        const val ZOOM_PER_DP = 0.0025
+        const val LEAVE_AFTER = 0.15
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.data.CalendarStore
 import com.vuhpquang.calslide.ui.theme.LocalPalette
 import com.vuhpquang.calslide.ui.theme.Palette
@@ -37,7 +39,7 @@ import kotlin.math.min
 
 /** One bar per day of the year in view: how busy it is, all-day marks, and an outline of the visible days. */
 @Composable
-fun YearBand(model: TimelineModel, store: CalendarStore, year: Int, modifier: Modifier = Modifier) {
+fun YearBand(model: TimelineModel, store: CalendarStore, year: Int, palm: PalmGuard, modifier: Modifier = Modifier) {
     val data by store.data.collectAsState()
     val palette = LocalPalette.current
     val measurer = rememberTextMeasurer()
@@ -56,10 +58,11 @@ fun YearBand(model: TimelineModel, store: CalendarStore, year: Int, modifier: Mo
                 fun jump(x: Float) = model.jump(jan1 + floor(x / size.width * length).toInt().coerceIn(0, length - 1))
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (down.type == PointerType.Touch && palm.ignoresTouch(down.uptimeMillis)) return@awaitEachGesture
                     jump(down.position.x)
                     down.consume()
                     drag(down.id) {
-                        jump(it.position.x)
+                        if (down.type != PointerType.Touch || !palm.ignoresTouch(it.uptimeMillis)) jump(it.position.x)
                         it.consume()
                     }
                     model.save()

@@ -21,12 +21,20 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
@@ -38,12 +46,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.vuhpquang.calslide.core.EventLayout
+import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.core.Spring
 import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.data.CalendarStore
 import com.vuhpquang.calslide.data.Prefs
 import com.vuhpquang.calslide.ui.theme.LocalPalette
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -51,11 +61,23 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.abs
 
-private enum class Drag { None, Slide, Pan, Transform, Scroll, Ignore }
+private enum class Drag { None, Slide, Follow, Pan, Transform, Scroll, Ignore }
 
-/** The day strip: draws the model and turns touches into slides, pans, pinches, scrolls and taps. */
+/** Where the event whose details show was last drawn, in dp from the canvas's top left: its height, its day's width. */
+class EventSpot {
+    var rect by mutableStateOf<Rect?>(null)
+        internal set
+}
+
+/**
+ * The day strip: draws the model and turns touches into slides, pans, pinches, scrolls and taps, a hovering pen or
+ * mouse into the open day, and the wheel into zooms and pans. [wide] goes by the window, not by what the calendars
+ * beside it leave.
+ */
 @Composable
-fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, modifier: Modifier = Modifier) {
+fun TimelineCanvas(
+    model: TimelineModel, store: CalendarStore, prefs: Prefs, wide: Boolean, palm: PalmGuard, spot: EventSpot, modifier: Modifier = Modifier,
+) {
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val d = density.density
@@ -70,7 +92,7 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
         val gutter = if (prefs.timeSlots) renderer.gutterDp else 0f
         val stripWidth = maxWidth.value - gutter
         SideEffect {
-            model.setWidth(stripWidth.toDouble())
+            model.setWidth(stripWidth.toDouble(), wide)
             model.onDayTick = { view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK) }
         }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -102,9 +124,17 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
                         }
                     }
                 }
+                .pointerInput(model, renderer, gutter) { pointer(model, renderer, d, gutter) }
                 .pointerInput(model, renderer, gutter) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // A pen or a mouse; everything else is a finger.
+                        val precise = down.type != PointerType.Touch
+                        if (!precise && palm.ignoresTouch(down.uptimeMillis)) {
+                            ignoreUntilUp()
+                            return@awaitEachGesture
+                        }
+                        val hovered = precise && model.pointerDown()
                         fling[0]?.cancel()
                         val startX = down.position.x / d - gutter
                         val startY = down.position.y / d
@@ -116,8 +146,19 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
                         var last = down
                         while (true) {
                             val event = awaitPointerEvent()
-                            val pressed = event.changes.filter { it.pressed }
+                            // The palm beside a pen is no second finger, and a palm that came first stops counting.
+                            val pressed = event.changes.filter { it.pressed && (it.type != PointerType.Touch) == precise }
                             if (pressed.isEmpty()) break
+                            if (!precise && palm.ignoresTouch(pressed.first().uptimeMillis)) {
+                                when (drag) {
+                                    Drag.Slide -> model.endSlide()
+                                    Drag.Pan, Drag.Transform -> model.endMove(0.0)
+                                    else -> {}
+                                }
+                                drag = Drag.Ignore
+                                ignoreUntilUp()
+                                break
+                            }
                             if (pressed.size >= 2 && drag != Drag.Transform) {
                                 if (drag == Drag.Slide) model.endSlide()
                                 drag = Drag.Transform
@@ -136,6 +177,9 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
                                         if (onHeader) {
                                             drag = Drag.Pan
                                             model.beginMove()
+                                        } else if (precise) {
+                                            drag = Drag.Follow
+                                            model.hover((change.position.x / d - gutter).toDouble())
                                         } else {
                                             drag = Drag.Slide
                                             model.beginSlide(startX.toDouble())
@@ -148,6 +192,10 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
                                 }
                                 Drag.Slide -> {
                                     model.slide((change.position.x / d - gutter).toDouble())
+                                    change.consume()
+                                }
+                                Drag.Follow -> {
+                                    model.hover((change.position.x / d - gutter).toDouble())
                                     change.consume()
                                 }
                                 Drag.Pan -> {
@@ -183,9 +231,10 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
                                     }
                                 }
                             }
-                            Drag.None -> tap(model, renderer, startX, startY, onHeader)
-                            Drag.Ignore -> {}
+                            Drag.None -> tap(model, renderer, startX, startY, onHeader, hovered)
+                            Drag.Follow, Drag.Ignore -> {}
                         }
+                        if (precise) model.pointerUp(hovered)
                     }
                 },
         ) {
@@ -207,16 +256,106 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
             )
             drawIntoCanvas { renderer.draw(it.nativeCanvas, state, size.width, size.height, rows.value.toFloat()) }
             model.maxScroll = renderer.maxScroll
+            model.selected?.let { e ->
+                val hit = renderer.hits.lastOrNull { it.event.id == e.id && it.event.start == e.start }
+                if (hit != null) {
+                    val day = columns.firstOrNull { it.day == model.openDay && it.x < hit.right && it.right > hit.left }
+                    spot.rect = Rect(gutter + (day?.x?.toFloat() ?: hit.left), hit.top, gutter + (day?.right?.toFloat() ?: hit.right), hit.bottom)
+                }
+            }
         }
     }
 }
 
-private fun tap(model: TimelineModel, renderer: TimelineRenderer, x: Float, y: Float, onHeader: Boolean) {
+/** A pen or mouse that isn't pressed, the wheel, and a trackpad's two fingers. */
+private suspend fun PointerInputScope.pointer(model: TimelineModel, renderer: TimelineRenderer, d: Float, gutter: Float) = coroutineScope {
+    var rest: Job? = null
+    /** The axis a two-finger scroll began along; it keeps it until the fingers lift. */
+    var zooms: Boolean? = null
+    var wheelAt = Long.MIN_VALUE / 2
+    fun settleSoon() {
+        rest?.cancel()
+        rest = launch {
+            delay(SCROLL_REST)
+            model.settleScroll()
+        }
+    }
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.type != PointerType.Touch } ?: continue
+            val x = (change.position.x / d - gutter).toDouble()
+            when (event.type) {
+                PointerEventType.Enter, PointerEventType.Move -> if (!change.pressed) {
+                    if (event.type == PointerEventType.Enter && change.type == PointerType.Stylus) model.penSeen()
+                    model.hover(x)
+                }
+                // Android ends the hover around every notch of a wheel, with the mouse where it was.
+                PointerEventType.Exit -> if (!change.pressed && change.uptimeMillis - wheelAt > WHEEL_EXIT) model.hover(null)
+                PointerEventType.Scroll -> {
+                    wheelAt = change.uptimeMillis
+                    model.hover(x)
+                    var dx = change.scrollDelta.x * WHEEL_LINE
+                    var dy = change.scrollDelta.y * WHEEL_LINE
+                    if (event.keyboardModifiers.isShiftPressed && dx == 0f) {
+                        dx = dy
+                        dy = 0f
+                    }
+                    if (abs(dx) > abs(dy)) model.scrollDays(dx.toDouble()) else if (!scrollsAgenda(model, x, change.position.y / d, renderer, dy)) model.scrollZoom(dy.toDouble(), x)
+                    change.consume()
+                    settleSoon()
+                }
+                PointerEventType.PanStart -> zooms = null
+                PointerEventType.PanMove -> {
+                    val pan = change.panOffset / d
+                    if (zooms == null && pan != Offset.Zero) zooms = abs(pan.y) >= abs(pan.x)
+                    when (zooms) {
+                        true -> if (!scrollsAgenda(model, x, change.position.y / d, renderer, pan.y)) model.scrollZoom(pan.y.toDouble(), x)
+                        false -> model.scrollDays(pan.x.toDouble())
+                        null -> {}
+                    }
+                    change.consume()
+                    settleSoon()
+                }
+                PointerEventType.ScaleChange -> {
+                    if (change.scaleFactor > 0) model.pinch(change.scaleFactor.toDouble(), x)
+                    change.consume()
+                    settleSoon()
+                }
+            }
+        }
+    }
+}
+
+/** Over an open day with more events than fit, scrolling up and down reads on instead of zooming. */
+private fun scrollsAgenda(model: TimelineModel, x: Double, y: Float, renderer: TimelineRenderer, dy: Float): Boolean {
+    if (model.maxScroll <= 0 || y < renderer.headerDp) return false
+    if (com.vuhpquang.calslide.core.ColumnLayout.columnAt(model.columns(), x)?.day != model.openDay) return false
+    model.scrollBy(-dy)
+    return true
+}
+
+private suspend fun AwaitPointerEventScope.ignoreUntilUp() {
+    while (true) {
+        val event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+        if (event.changes.none { it.pressed }) return
+    }
+}
+
+/** dp per wheel notch and the pause that ends a scroll, both the Mac's. */
+private const val WHEEL_LINE = 40f
+private const val SCROLL_REST = 300L
+private const val WHEEL_EXIT = 100L
+
+private fun tap(model: TimelineModel, renderer: TimelineRenderer, x: Float, y: Float, onHeader: Boolean, hovered: Boolean) {
     if (x < 0) return
     val day = com.vuhpquang.calslide.core.ColumnLayout.columnAt(model.columns(), x.toDouble())?.day ?: return
     val hit = if (onHeader) null else renderer.hits.lastOrNull { it.contains(x, y) }
     when {
         hit != null -> model.selected = hit.event
+        // The pointer already opened this day and closes it by leaving.
+        hovered -> {}
         day == model.openDay -> model.close()
         else -> model.open(day)
     }

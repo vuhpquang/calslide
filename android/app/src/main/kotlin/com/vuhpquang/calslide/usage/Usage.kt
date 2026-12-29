@@ -28,6 +28,8 @@ enum class Feature(val id: String) {
     CalendarFilter("calendar_filter"),
     EventDetails("event_details"),
     Settings("settings"),
+    PenHover("pen_hover"),
+    Shortcuts("keyboard_shortcuts"),
 }
 
 /** Same id at most once per ten minutes, so sliding all day is still one event per window. */

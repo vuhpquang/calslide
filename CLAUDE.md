@@ -177,7 +177,7 @@ Its own version (`android/VERSION`), tags and design notes (`DESIGN.md` §13); s
 cd android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug     # debug app = com.vuhpquang.calslide.dev, sends no usage data
 scripts/seed-emulator.sh emulator-5556                  # made-up calendars, emulators only (CLEAR=1 removes them)
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # GestureTest: pinch, two-finger pan, slide. Install both
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # GestureTest (fingers), PointerTest (pen, mouse, keys, resize; needs a tablet AVD). Install both
 adb -s emulator-5556 shell am instrument -w com.vuhpquang.calslide.dev.test/androidx.test.runner.AndroidJUnitRunner
 scripts/release.sh X.Y.Z /abs/notes.md                  # HEAD must be origin/main; tag android-vX.Y.Z, never Latest
 ```
@@ -196,5 +196,10 @@ Then from the hub `scripts/depot-publish.sh calslide-android` (first time with `
   are stored in UTC: always go through `AllDay.localRange`.
 - The canvas reads its state in the draw phase only; nothing may recompose while a finger slides. The hours'
   column is `TimelineRenderer.gutterDp` (grows with the font size): subtract it before turning an x into a day.
+- Layout goes by the window's width (`core/WindowLayout`), never by the device; under 600 dp is the phone and stays as
+  it is: compare phone renders before and after a change.
+- Android ends a hover (Exit) around every wheel notch and just before a pen touches down. `TimelineCanvas` ignores the
+  first and `TimelineModel` waits 0.15 s before closing; don't close a day on a bare Exit.
+- Injected input (`uiAutomation`) is one device, so a pen and a palm can't overlap in a test; `/system/bin/uinput` can.
 - Preference keys, `Feature` ids and `SavedView` are file formats: add, never rename.
 - The icon is drawn by `scripts/make-icon.swift` (same art as the Mac's); don't edit the PNGs.

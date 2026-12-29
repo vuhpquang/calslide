@@ -8,6 +8,10 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -16,14 +20,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.vuhpquang.calslide.core.Shortcut
 import com.vuhpquang.calslide.data.Appearance
 import com.vuhpquang.calslide.ui.CalSlideApp
+import com.vuhpquang.calslide.ui.ShortcutKeys
 import com.vuhpquang.calslide.ui.theme.CalSlideTheme
 import com.vuhpquang.calslide.ui.theme.isDark
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as CalSlideApplication
     private var granted by mutableStateOf(false)
+    private val keys = ShortcutKeys()
     /** The zone, the clock or the date changed while the timeline is on screen (travel, midnight). */
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = checkAccess()
@@ -38,9 +45,22 @@ class MainActivity : ComponentActivity() {
             val dark = isDark(app.prefs.appearance)
             LaunchedEffect(dark) { bars(dark) }
             CalSlideTheme(dark) {
-                CalSlideApp(app, granted, onAccessChanged = ::checkAccess)
+                CalSlideApp(app, granted, keys, onAccessChanged = ::checkAccess)
             }
         }
+    }
+
+    /** Before Compose: it would spend ← and → on moving the focus. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = keys.dispatch(event) || super.dispatchKeyEvent(event)
+
+    /** Android's own list of shortcuts (Meta + /). */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data.add(KeyboardShortcutGroup(getString(R.string.app_name), Shortcut.entries.map {
+            val held = (if (it.ctrl) KeyEvent.META_CTRL_ON else 0) or (if (it.alt) KeyEvent.META_ALT_ON else 0) or (if (it.shift) KeyEvent.META_SHIFT_ON else 0)
+            // Most layouts have no key for "+", and Android leaves those out.
+            if (it == Shortcut.ZoomIn) KeyboardShortcutInfo(it.label, '+', held) else KeyboardShortcutInfo(it.label, it.key, held)
+        }))
     }
 
     private fun bars(dark: Boolean) {

@@ -22,19 +22,21 @@ class GestureTest {
     private val model get() = app.timeline
     private val width get() = inst.targetContext.resources.displayMetrics.widthPixels.toFloat()
     private var slots = false
+    private var sidebar: Boolean? = null
     private val height get() = inst.targetContext.resources.displayMetrics.heightPixels.toFloat()
 
     @Before fun open() {
         inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, Manifest.permission.READ_CALENDAR)
         val intent = Intent(inst.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         slots = app.prefs.timeSlots
+        sidebar = app.prefs.sidebar
         inst.startActivitySync(intent)
-        // Without the hours' column the middle of the screen is the middle of the range.
-        onMain { app.prefs.timeSlots = false }
+        // Without the hours' column and the calendars the middle of the screen is the middle of the range.
+        onMain { app.prefs.timeSlots = false; app.prefs.sidebar = false }
         SystemClock.sleep(2500)
     }
 
-    @After fun putBack() = onMain { app.prefs.timeSlots = slots }
+    @After fun putBack() = onMain { app.prefs.timeSlots = slots; app.prefs.sidebar = sidebar }
 
     private fun <T> onMain(block: () -> T): T {
         var out: T? = null

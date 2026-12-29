@@ -47,3 +47,5 @@ another app's data.
   look as options. Worth asking for: a home screen widget, a side agenda on tablets.
   To try by hand on a real phone: the slide's feel and haptics, a pinch, Open in Calendar on a synced event, an
   update installed from inside the app.
+  0.2.0 added tablets, S Pen, mouse, trackpad and keyboard. To try on the Galaxy Tab: hovering the S Pen with the hand
+  resting on the screen, how smooth a month of time slots is at 90 Hz (only measured on an emulator), DeX windows.

@@ -1,0 +1,55 @@
+package com.vuhpquang.calslide.ui
+
+import android.view.KeyEvent
+import com.vuhpquang.calslide.CalSlideApplication
+import com.vuhpquang.calslide.core.HourRange
+import com.vuhpquang.calslide.core.Shortcut
+import com.vuhpquang.calslide.usage.Feature
+
+/** `+` shows this share of the days, `−` its inverse (the Mac's). */
+const val KEY_ZOOM = 0.8
+
+/** Carries the activity's key presses to whatever screen is up. */
+class ShortcutKeys {
+    var handler: (Shortcut) -> Boolean = { false }
+    private var taken = 0
+
+    /** True when the key was a shortcut; its release is swallowed with it. */
+    fun dispatch(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP) return (taken == event.keyCode).also { if (it) taken = 0 }
+        if (event.action != KeyEvent.ACTION_DOWN || event.isMetaPressed) return false
+        val shortcut = Shortcut.of(event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isShiftPressed) ?: return false
+        if (!handler(shortcut)) return false
+        taken = event.keyCode
+        return true
+    }
+}
+
+/** What a shortcut does on the timeline; false leaves the key to Android. */
+fun perform(key: Shortcut, app: CalSlideApplication): Boolean {
+    val model = app.timeline
+    val prefs = app.prefs
+    fun hours(range: HourRange): Boolean {
+        if (!prefs.timeSlots) return false
+        prefs.hours = range
+        return true
+    }
+    when (key) {
+        Shortcut.Earlier -> model.page(-1)
+        Shortcut.Later -> model.page(1)
+        Shortcut.PreviousDay -> { model.step(-1); model.save() }
+        Shortcut.NextDay -> { model.step(1); model.save() }
+        Shortcut.Today -> model.goToday()
+        Shortcut.ZoomIn -> model.zoomBy(KEY_ZOOM)
+        Shortcut.ZoomOut -> model.zoomBy(1 / KEY_ZOOM)
+        Shortcut.TimeSlots -> { prefs.timeSlots = !prefs.timeSlots; app.usage.opened(Feature.TimeSlots) }
+        Shortcut.EarlierStart -> return hours(prefs.hours.withStart(prefs.hours.start - 1))
+        Shortcut.LaterStart -> return hours(prefs.hours.withStart(prefs.hours.start + 1))
+        Shortcut.EarlierEnd -> return hours(prefs.hours.withEnd(prefs.hours.end - 1))
+        Shortcut.LaterEnd -> return hours(prefs.hours.withEnd(prefs.hours.end + 1))
+        Shortcut.Close -> return model.closeOne()
+        Shortcut.Settings, Shortcut.Calendars -> return false
+    }
+    app.usage.opened(Feature.Shortcuts)
+    return true
+}

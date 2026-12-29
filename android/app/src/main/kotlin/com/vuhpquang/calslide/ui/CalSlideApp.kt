@@ -7,11 +7,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,11 +26,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,6 +54,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -59,15 +67,31 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import com.vuhpquang.calslide.CalSlideApplication
+import com.vuhpquang.calslide.core.PalmGuard
+import com.vuhpquang.calslide.core.Shortcut
 import com.vuhpquang.calslide.core.SpanTitle
+import com.vuhpquang.calslide.core.WindowLayout
+import com.vuhpquang.calslide.timeline.EventSpot
 import com.vuhpquang.calslide.timeline.TimelineCanvas
 import com.vuhpquang.calslide.timeline.YearBand
 import com.vuhpquang.calslide.timeline.ZoomPreset
@@ -75,11 +99,41 @@ import com.vuhpquang.calslide.usage.Feature
 import kotlin.math.floor
 
 @Composable
-fun CalSlideApp(app: CalSlideApplication, granted: Boolean, onAccessChanged: () -> Unit) {
+fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, onAccessChanged: () -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    var calendars by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+    val width = window.width.value.toDouble()
+    val height = window.height.value.toDouble()
+    val layout = WindowLayout.of(width, height)
+    val sidebar = WindowLayout.showsSidebar(width, height, app.prefs.sidebar)
+    val toggleCalendars = { if (layout == WindowLayout.Expanded) app.prefs.sidebar = !sidebar else calendars = !calendars }
+    SideEffect {
+        keys.handler = handler@{ key ->
+            when {
+                key == Shortcut.Close && about -> about = false
+                key == Shortcut.Close && settings -> settings = false
+                settings || about -> return@handler false
+                key == Shortcut.Settings -> { settings = true; app.usage.opened(Feature.Settings) }
+                !granted -> return@handler false
+                key == Shortcut.Calendars -> toggleCalendars()
+                else -> return@handler perform(key, app)
+            }
+            true
+        }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        MainScreen(app, granted, onAccessChanged, onSettings = { settings = true; app.usage.opened(Feature.Settings) })
+        // Under Settings neither the Tab key nor TalkBack finds it.
+        LaunchedEffect(settings) { if (settings) focusManager.clearFocus(force = true) }
+        Box(if (settings) Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics {} else Modifier) {
+            MainScreen(
+                app, granted, layout, sidebar, covered = settings, onAccessChanged, onCalendars = toggleCalendars,
+                onSettings = { settings = true; app.usage.opened(Feature.Settings) },
+            )
+        }
+        if (calendars && layout != WindowLayout.Expanded) CalendarsSheet(app) { calendars = false }
         Pushed(settings, onBack = { settings = false }) {
             SettingsScreen(app, onAbout = { about = true }, onBack = { settings = false })
         }
@@ -114,12 +168,21 @@ private fun Pushed(visible: Boolean, onBack: () -> Unit, content: @Composable ()
 }
 
 @Composable
-private fun MainScreen(app: CalSlideApplication, granted: Boolean, onAccessChanged: () -> Unit, onSettings: () -> Unit) {
+private fun MainScreen(
+    app: CalSlideApplication, granted: Boolean, layout: WindowLayout, sidebar: Boolean, covered: Boolean, onAccessChanged: () -> Unit,
+    onCalendars: () -> Unit, onSettings: () -> Unit,
+) {
     val model = app.timeline
     val data by app.store.data.collectAsState()
     val ready by app.store.ready.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
-    var calendars by rememberSaveable { mutableStateOf(false) }
+    val empty = granted && ready && data.calendars.isEmpty()
+    val palm = remember { PalmGuard() }
+    val spot = remember { EventSpot() }
+    // The timeline has the focus until Tab takes it to a button, or the first key press would light one up.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(granted, empty, covered) { if (granted && !empty && !covered) focus.requestFocus() }
+    val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { WindowLayout.MEDIUM_FROM.dp.toPx() }
     val title by remember(locale, data.indexer) { derivedStateOf { SpanTitle.make(model.span, data.indexer, locale, model.openDay) } }
     val year by remember(data.indexer) {
         derivedStateOf { data.indexer.date(model.openDay ?: floor(model.span.start + model.span.dayCount / 2).toInt()).year }
@@ -127,40 +190,64 @@ private fun MainScreen(app: CalSlideApplication, granted: Boolean, onAccessChang
     LaunchedEffect(granted, data.indexer) {
         if (granted) snapshotFlow { model.span.visibleDays to year }.collect { (days, y) -> app.store.want(days, y) }
     }
-    val empty = granted && ready && data.calendars.isEmpty()
-
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+        Modifier.fillMaxSize().watchPen(palm).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (granted && !empty) {
-                SpanMenu(title, Modifier.weight(1f)) { model.zoomTo(it) }
-                Action("Today", Icons.Outlined.Today) { model.goToday() }
-                Tip("Time slots") {
-                    IconToggleButton(
-                        checked = app.prefs.timeSlots, onCheckedChange = { app.prefs.timeSlots = it; app.usage.opened(Feature.TimeSlots) },
-                        colors = IconButtonDefaults.iconToggleButtonColors(
-                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer, checkedContentColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    ) { Icon(Icons.Outlined.Schedule, "Time slots") }
+                if (layout == WindowLayout.Expanded) Toggle("Calendars", Icons.Outlined.Checklist, sidebar) { onCalendars() }
+                if (layout != WindowLayout.Compact) {
+                    Action("Earlier", Icons.AutoMirrored.Outlined.KeyboardArrowLeft) { model.page(-1) }
+                    TextButton({ model.goToday() }) { Text("Today") }
+                    Action("Later", Icons.AutoMirrored.Outlined.KeyboardArrowRight) { model.page(1) }
                 }
-                Action("Calendars", Icons.Outlined.Checklist) { calendars = true }
+                SpanMenu(title, Modifier.weight(1f)) { model.zoomTo(it) }
+                if (layout == WindowLayout.Compact) Action("Today", Icons.Outlined.Today) { model.goToday() }
+                Toggle("Time slots", Icons.Outlined.Schedule, app.prefs.timeSlots) { app.prefs.timeSlots = it; app.usage.opened(Feature.TimeSlots) }
+                if (layout == WindowLayout.Expanded) {
+                    val zoomsOut by remember { derivedStateOf { model.canZoomOut } }
+                    val zoomsIn by remember { derivedStateOf { model.canZoomIn } }
+                    Action("Zoom out", Icons.Outlined.ZoomOut, zoomsOut) { model.zoomBy(1 / KEY_ZOOM) }
+                    Action("Zoom in", Icons.Outlined.ZoomIn, zoomsIn) { model.zoomBy(KEY_ZOOM) }
+                } else {
+                    Action("Calendars", Icons.Outlined.Checklist, onClick = onCalendars)
+                }
             } else {
                 Text("CalSlide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
             }
-            Action("Settings", Icons.Outlined.Settings, onSettings)
+            Action("Settings", Icons.Outlined.Settings, onClick = onSettings)
         }
         when {
             !granted -> AccessState(app.prefs, onAccessChanged)
             empty -> NoCalendars()
-            else -> {
-                if (app.prefs.yearBand) YearBand(model, app.store, year)
-                TimelineCanvas(model, app.store, app.prefs, Modifier.weight(1f).fillMaxWidth())
+            else -> Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (sidebar) CalendarsSidebar(app)
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    if (app.prefs.yearBand) YearBand(model, app.store, year, palm)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        TimelineCanvas(model, app.store, app.prefs, wide, palm, spot, Modifier.fillMaxSize().focusRequester(focus).focusable())
+                        if (layout != WindowLayout.Compact) model.selected?.let { event ->
+                            spot.rect?.let { EventPopover(app, event, it) { model.selected = null } }
+                        }
+                    }
+                }
             }
         }
     }
-    if (calendars) CalendarsSheet(app) { calendars = false }
-    model.selected?.let { event -> EventSheet(app, event) { model.selected = null } }
+    if (layout == WindowLayout.Compact) model.selected?.let { event -> EventSheet(app, event) { model.selected = null } }
+}
+
+/** Notes the pen everywhere on the screen, before anything reacts to the hand holding it. */
+private fun Modifier.watchPen(palm: PalmGuard) = pointerInput(palm) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pen = event.changes.firstOrNull { it.type == PointerType.Stylus || it.type == PointerType.Eraser } ?: continue
+            // A pen that lifts either hovers next or is gone.
+            val gone = !pen.pressed && (event.type == PointerEventType.Exit || event.type == PointerEventType.Release)
+            if (gone) palm.penLeft(pen.uptimeMillis) else palm.penSeen(pen.uptimeMillis)
+        }
+    }
 }
 
 /** The month in view; tapping it offers the spans a pinch would reach. */
@@ -183,8 +270,20 @@ private fun SpanMenu(title: String, modifier: Modifier, onPick: (ZoomPreset) -> 
 }
 
 @Composable
-private fun Action(label: String, icon: ImageVector, onClick: () -> Unit) {
-    Tip(label) { IconButton(onClick) { Icon(icon, label) } }
+private fun Action(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    Tip(label) { IconButton(onClick, enabled = enabled) { Icon(icon, label) } }
+}
+
+@Composable
+private fun Toggle(label: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Tip(label) {
+        IconToggleButton(
+            checked = checked, onCheckedChange = onChange,
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer, checkedContentColor = MaterialTheme.colorScheme.primary,
+            ),
+        ) { Icon(icon, label) }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

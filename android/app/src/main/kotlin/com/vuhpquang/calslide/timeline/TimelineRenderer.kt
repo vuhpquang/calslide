@@ -97,6 +97,7 @@ class TimelineRenderer(
     private val weekday = paint(12f, palette.secondary)
     private val date = paint(20f, palette.text, bold = true)
     private val dateSmall = paint(13f, palette.text, bold = true, tabular = true)
+    private val dateTight = paint(11f, palette.text, bold = true, tabular = true)
     private val sparse = paint(11f, palette.secondary, tabular = true)
     private val title = paint(13f, palette.text, bold = true)
     private val small = paint(12f, palette.secondary, tabular = true)
@@ -350,14 +351,15 @@ class TimelineRenderer(
                 }
                 c.width >= 15 -> {
                     canvas.label(i.narrow, mid - weekday.measureText(i.narrow) / 2, center(weekday, nameLine), weekday)
-                    val nw = dateSmall.measureText(i.number)
+                    val number = if (dateSmall.measureText("00") + 3 * d <= w) dateSmall else dateTight
+                    val nw = number.measureText(i.number)
                     if (isToday) {
                         fill.color = palette.accent
                         val half = min(w / 2 - 0.5f * d, max(nw / 2 + 4 * d, 11 * d))
                         canvas.drawRoundRect(mid - half, numberLine - 11 * d * scale, mid + half, numberLine + 11 * d * scale, 7 * d, 7 * d, fill)
                     }
-                    dateSmall.color = if (isToday) palette.onAccent else palette.text
-                    canvas.label(i.number, mid - nw / 2, center(dateSmall, numberLine), dateSmall)
+                    number.color = if (isToday) palette.onAccent else palette.text
+                    canvas.label(i.number, mid - nw / 2, center(number, numberLine), number)
                 }
                 else -> {
                     if (isToday) {

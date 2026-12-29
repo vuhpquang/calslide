@@ -44,10 +44,16 @@ macOS 26 or later.
 
 The same strip of days, made for a finger: slide across it and each day opens under your fingertip, then
 stays open to read. Drag the dates to move through time, pinch from a week to a year, tap an event for its
-details. Phones and foldables, light and dark. It shows every calendar Android syncs and can only read them:
+details. Phones, foldables and tablets, light and dark. It shows every calendar Android syncs and can only read them:
 the app never asks for permission to change a calendar.
 
 ![CalSlide on an Android phone, light and dark](docs/images/android.png)
+
+On a tablet the calendars stay beside the timeline and an event's details open next to it. Hover an S Pen, a
+mouse or a trackpad over a day and it slides open, as on the Mac; a palm resting on the screen is ignored. The Mac's
+keyboard shortcuts work too, and split screen keeps your place.
+
+![CalSlide on an Android tablet](docs/images/android-tablet.png)
 
 Get it from App Depot, or download `CalSlide-X.Y.Z-android.apk` from the newest `android-v…` entry on the
 [releases page](https://github.com/vuhpquang/calslide/releases). It updates itself from there, or through App
@@ -55,7 +61,7 @@ Depot when that is installed. Android 14 or later.
 
 ## Privacy
 
-CalSlide only reads your calendars, on your Mac or phone. It never creates, edits or deletes an event, and
+CalSlide only reads your calendars, on your Mac, phone or tablet. It never creates, edits or deletes an event, and
 your calendar data never leaves the device. It makes two kinds of network request: the update check against this
 repository's GitHub releases, and anonymous usage data sent to `pulse.vuhpquang.com` — app launches and
 updates, which features are opened (for example "day summary" or "zoom"), the app and system version, device

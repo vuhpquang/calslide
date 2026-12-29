@@ -389,11 +389,14 @@ The same product and palette, laid out for a finger. Code: `android/app/src/main
 (`ui/theme/Theme.kt` = `Palette`, `timeline/TimelineRenderer.kt` = `Metrics`). Accent: the Horizon teal (`#0F7C74`
 light, `#3CC4B4` dark); no accent choice and no Material You, so events keep the only other colours.
 
-| | Phone (< 600 dp) | Unfolded, tablet (≥ 600 dp) |
-|---|---|---|
-| Default zoom (each remembers its own) | 2 weeks | month |
-| Slide falloff σ | 0.55 | 0.9 (the Mac's) |
-| Open day | up to 56 % of the width | 300 dp |
+| By window width, never by device (`core/WindowLayout`) | Compact (< 600 dp, or < 480 dp high) | Medium (600 to 839) | Expanded (≥ 840) |
+|---|---|---|---|
+| Default zoom (compact and wide each remember their own) | 2 weeks | month | month |
+| Slide falloff σ | 0.55 | 0.9 (the Mac's) | 0.9 |
+| Open day | up to 56 % of the width | 27 % of the width, 250 to 300 dp | the same |
+| Toolbar | title ▾ · today, time slots, calendars, settings | ‹ Today › title ▾ · time slots, calendars, settings | calendars, ‹ Today › title ▾ · time slots, − +, settings |
+| Calendars | sheet | sheet | sidebar, 256 dp; shown from 1000 dp until the user chooses |
+| Event details | sheet | popover | popover |
 
 | `Metrics` (dp) | header 56 · hours' column ≥ 40 · all-day row 24 (bar 21, max 3 rows) · row 24 · agenda row 52 · tick 5 · stripe 3 · card inset 1.5, radius 14 · event radius 6 · smallest block 17 |
 |---|---|
@@ -405,6 +408,16 @@ light, `#3CC4B4` dark); no accent choice and no Material You, so events keep the
   new day. The day stays open when the finger lifts, because a finger covers what it points at.
 - **Today:** background, border and badge, always on; the open card keeps today's background as on the Mac.
 - **Hours' column (time slots):** its own column, events never run under it. The now label drops AM/PM.
+- **Pen, mouse, trackpad** (0.2.0): what they point at opens, as on the Mac; it closes 0.15 s after they leave, or on
+  the hours. A click or a pen's tap opens an event's details, and the slide holds still while those show. The wheel
+  zooms around the pointer (over an open day that overflows it scrolls that day); sideways, Shift+wheel and two
+  fingers on a trackpad pan; a trackpad pinch zooms. Dragging over the days follows like hovering, dragging the dates pans.
+- **Palm:** while a pen is in range, and for 0.4 s after, touches on the timeline and the year band do nothing
+  (`core/PalmGuard`).
+- **Keyboard:** the Mac's keys (`core/Shortcut`; Android lists them under Meta+/): ← → a page, Shift+← → the day before or
+  after, T, + −, Esc, Ctrl+, , Ctrl+Alt+S calendars, Ctrl+Shift+T time slots, Alt(+Shift)+↑ ↓ hour range.
+- **Popover:** 360 dp, beside the event's day and level with the event; under it, else over it, where neither side has room.
+- **Resizing** keeps the open day and the dates; a split screen that shrinks and grows back shows the same days again.
 - **Sheets** for an event and the calendar list; **pages** for Settings and About. Stock Material 3 controls, not restyled.
 - **Accessibility:** the timeline reads as one element that speaks the open day, with actions for next and previous
   day, zoom and close. With animations off in Android's settings every spring jumps to its end.
@@ -412,6 +425,9 @@ light, `#3CC4B4` dark); no accent choice and no Material You, so events keep the
 
 **Render recipe:** an emulator with `android/scripts/seed-emulator.sh <serial>`, `adb shell cmd uimode night yes|no`,
 `adb shell cmd device_state state 0|2` (folded, unfolded), `adb exec-out screencap -p`. Look at: 2 weeks, month, year;
-stacked and time slots; a slide halfway (`input motionevent`); a busy day; the sheets; Settings; font size 1.5.
+stacked and time slots; a slide halfway (`input motionevent`); a busy day; the sheets; Settings; font size 1.5. Tablet: AVD at 2304 × 1440,
+`wm density` 240, 288, 320, 360 (1536, 1280, 1152, 1024 dp), portrait (`settings put system user_rotation 1`), split half
+and third (`dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage <task> 1`). Pen, mouse, trackpad
+and keyboard: `PointerTest`, or virtual devices through `/system/bin/uinput` when pen and palm have to overlap.
 
 **Known gaps:** no tiles, summary or highlights. At month zoom on a phone a closed day is ticks only.
