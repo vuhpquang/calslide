@@ -68,7 +68,7 @@ class PulseTest {
     @Test fun `props keep valid keys and values only, strings cut to 200, at most 16`() {
         val props = cleanPulseProps(
             mapOf(
-                "app" to "zentask-android", "n" to 3, "ok" to true, "ratio" to 0.5,
+                "app" to "padlet", "n" to 3, "ok" to true, "ratio" to 0.5,
                 "bad-key" to "x", "1st" to "x", "nan" to Double.NaN, "inf" to Float.POSITIVE_INFINITY,
                 "nothing" to null, "list" to listOf(1), "long" to "x".repeat(300),
             ),
