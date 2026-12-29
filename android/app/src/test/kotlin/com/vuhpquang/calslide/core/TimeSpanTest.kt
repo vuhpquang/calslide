@@ -51,6 +51,12 @@ class TimeSpanTest {
         assertEquals("December 2026", title(day(2026, 11, 20), 31.0))
     }
 
+    @Test fun theOpenDayNamesAMonthSizedSpan() {
+        val span = TimeSpan(day(2026, 12, 27), 31.0)
+        assertEquals("January 2027", SpanTitle.make(span, ix, Locale.US))
+        assertEquals("December 2026", SpanTitle.make(span, ix, Locale.US, day(2026, 12, 29).toInt()))
+    }
+
     @Test fun hourRanges() {
         assertEquals(HourRange(12, 16), HourRange(8, 12).withStart(12))
         assertEquals(HourRange(4, 8), HourRange(8, 12).withEnd(8))

@@ -2,6 +2,7 @@ package com.vuhpquang.calslide.timeline
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
@@ -81,6 +82,7 @@ class TimelineRenderer(
     private val sp = density * fontScale
     private val medium = Typeface.create(Typeface.DEFAULT, 600, false)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clip = Path()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     private fun paint(size: Float, color: Int, bold: Boolean = false, tabular: Boolean = false) =
@@ -285,13 +287,19 @@ class TimelineRenderer(
         val radius = Metrics.CARD_RADIUS * density
         val bottom = height - s.bottomInset - inset
         val alpha = (share * 255).toInt()
-        fill.color = palette.card
+        val surface = if (c.day == s.today) palette.todayCard else palette.card
+        fill.color = surface
         fill.alpha = alpha
         canvas.drawRoundRect(x, inset, right, bottom, radius, radius, fill)
         if (s.timeSlots && s.shadeOffHours && s.working.isWorkDay(info(s.data, c.day).dow)) {
-            fill.color = palette.off
+            fill.color = if (c.day == s.today) Palette.mix(palette.off, surface, 0.5f) else palette.off
             fill.alpha = alpha
-            offHours(canvas, s, x, right, headerDp * density, bottom - radius, hourTop, hourBottom)
+            clip.rewind()
+            clip.addRoundRect(x, inset, right, bottom, radius, radius, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clip)
+            offHours(canvas, s, x, right, headerDp * density, bottom, hourTop, hourBottom)
+            canvas.restore()
         }
         stroke.color = if (c.day == s.today) palette.accent else palette.tertiary
         stroke.alpha = if (c.day == s.today) alpha else alpha / 2
@@ -557,6 +565,7 @@ class TimelineRenderer(
         val two = h >= 34 * d * textScale
         val first = if (two) top + 11 * d * textScale else (top + bottom) / 2
         val name = cut(e.title, room, title)
+        if (name.isEmpty()) return
         canvas.label(name, x, center(title, first), title)
         if (two) {
             val t = if (room > 2 * timeWidth + 14 * d) "${time(s.data, e.start)} – ${time(s.data, e.end)}" else time(s.data, e.start)

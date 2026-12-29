@@ -120,7 +120,7 @@ private fun MainScreen(app: CalSlideApplication, granted: Boolean, onAccessChang
     val ready by app.store.ready.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     var calendars by rememberSaveable { mutableStateOf(false) }
-    val title by remember(locale, data.indexer) { derivedStateOf { SpanTitle.make(model.span, data.indexer, locale) } }
+    val title by remember(locale, data.indexer) { derivedStateOf { SpanTitle.make(model.span, data.indexer, locale, model.openDay) } }
     val year by remember(data.indexer) {
         derivedStateOf { data.indexer.date(model.openDay ?: floor(model.span.start + model.span.dayCount / 2).toInt()).year }
     }

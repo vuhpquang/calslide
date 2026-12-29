@@ -26,6 +26,8 @@ class Palette(
     /** Days off and off hours, already mixed over the canvas: large fills stay opaque and cheap. */
     val off: Int,
     val todayWash: Int,
+    /** Today's background on the open day's card, so opening today keeps it. */
+    val todayCard: Int,
     private val eventAlpha: Float,
 ) {
     fun eventFill(color: Int): Int = mix(color, canvas, eventAlpha)
@@ -46,7 +48,7 @@ class Palette(
             Palette(
                 dark = false, accent = argb(0x0F7C74), onAccent = canvas, accentSoft = argb(0xDCEFEC), now = argb(0xE5484D),
                 canvas = canvas, card = canvas, text = argb(0x1B1F1E), secondary = argb(0x57605D), tertiary = argb(0x656E6B),
-                line = argb(0xE2E6E5), off = mix(argb(0x000000), canvas, 0.05f), todayWash = mix(argb(0x0F7C74), canvas, 0.07f),
+                line = argb(0xE2E6E5), off = mix(argb(0x000000), canvas, 0.05f), todayWash = mix(argb(0x0F7C74), canvas, 0.07f), todayCard = mix(argb(0x0F7C74), canvas, 0.07f),
                 eventAlpha = 0.18f,
             )
         }
@@ -54,7 +56,7 @@ class Palette(
             Palette(
                 dark = true, accent = argb(0x3CC4B4), onAccent = argb(0x06201D), accentSoft = argb(0x173A36), now = argb(0xFF6B6F),
                 canvas = canvas, card = argb(0x272928), text = argb(0xECEFEE), secondary = argb(0xADB5B2), tertiary = argb(0x9AA3A0),
-                line = argb(0x353938), off = mix(argb(0xFFFFFF), canvas, 0.03f), todayWash = mix(argb(0x3CC4B4), canvas, 0.14f),
+                line = argb(0x353938), off = mix(argb(0xFFFFFF), canvas, 0.03f), todayWash = mix(argb(0x3CC4B4), canvas, 0.14f), todayCard = mix(argb(0x3CC4B4), argb(0x272928), 0.14f),
                 eventAlpha = 0.34f,
             )
         }

@@ -10,7 +10,8 @@ object SpanTitle {
     private const val YEAR_THRESHOLD = 120.0
     private const val RANGE_THRESHOLD = 28.0
 
-    fun make(span: TimeSpan, indexer: DayIndexer, locale: Locale = Locale.getDefault()): String {
+    /** [openDay] names the month of a month-sized span, so the title matches the day being read. */
+    fun make(span: TimeSpan, indexer: DayIndexer, locale: Locale = Locale.getDefault(), openDay: Int? = null): String {
         if (span.dayCount > YEAR_THRESHOLD) {
             val first = indexer.date(floor(span.start).toInt()).year
             val last = indexer.date(floor(span.end - 0.001).toInt()).year
@@ -26,7 +27,7 @@ object SpanTitle {
                 return "${from.format(a)} – ${withYear.format(b)}"
             }
         }
-        val middle = floor(span.start + span.dayCount / 2).toInt()
+        val middle = openDay ?: floor(span.start + span.dayCount / 2).toInt()
         return DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(indexer.date(middle))
             .replaceFirstChar { it.titlecase(locale) }
     }

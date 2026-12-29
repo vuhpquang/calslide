@@ -286,7 +286,7 @@ private fun Updates(app: CalSlideApplication) {
     }
     Toggle(
         "Share anonymous usage data", app.prefs.shareUsage,
-        footnote = "App launches and the features you open. Never your calendars, events or location.",
+        footnote = "App launches, updates and the features you open, with the city your connection is in. Never anything from your calendars.",
     ) { app.usage.setEnabled(it) }
 }
 

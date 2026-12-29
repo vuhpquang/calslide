@@ -86,7 +86,7 @@ fun EventSheet(app: CalSlideApplication, event: CalEvent, onDismiss: () -> Unit)
                 Fact(Icons.Outlined.Place, place) { context.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(place)}")), "No maps app to show this place.") }
             }
             link?.let { url ->
-                Fact(if (MeetingLink.isMeeting(url)) Icons.Outlined.Videocam else Icons.Outlined.Link, url.substringAfter("://"), accent = true) {
+                Fact(if (MeetingLink.isMeeting(url)) Icons.Outlined.Videocam else Icons.Outlined.Link, MeetingLink.host(url) ?: url, accent = true) {
                     context.open(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "No app can open this link.")
                 }
             }

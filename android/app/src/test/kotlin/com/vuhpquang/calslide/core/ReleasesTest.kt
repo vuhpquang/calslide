@@ -31,6 +31,17 @@ class ReleasesTest {
         assertEquals(-1, Releases.compareVersions("0.1.0", "0.1.1"))
     }
 
+    /** Anyone can send an invite: a link must not pass for a meeting host it doesn't open. */
+    @Test fun disguisedLinksAreNotOffered() {
+        for (bad in listOf("https://zoom.us:x@evil.example/j/1", "https://zoom.us@evil.example/j/1", "https://meet.google.com%2F@evil.example/", "https://zoom.us\\\\@evil.example/")) {
+            assertEquals(bad, false, MeetingLink.isMeeting(bad))
+            assertNull(bad, MeetingLink.find(bad))
+        }
+        assertEquals(false, MeetingLink.isMeeting("https://zoom.us.evil.example/j/1"))
+        assertEquals("us02web.zoom.us", MeetingLink.host("https://us02web.zoom.us:443/j/1?pwd=a"))
+        assertEquals(true, MeetingLink.isMeeting("https://us02web.zoom.us:443/j/1?pwd=a"))
+    }
+
     @Test fun meetingLinks() {
         assertEquals(
             "https://meet.google.com/abc-defg-hij",
