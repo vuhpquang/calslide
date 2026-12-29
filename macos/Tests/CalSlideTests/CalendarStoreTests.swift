@@ -73,7 +73,7 @@ final class CalendarStoreTests: XCTestCase {
     private func event(_ id: String, _ cal: String, _ start: Date, _ end: Date, allDay: Bool = false,
                        title: String? = nil) -> CalEvent {
         CalEvent(id: id, calendarID: cal, title: title ?? id, start: start, end: end, isAllDay: allDay,
-                 location: nil, notes: nil, url: nil, attendees: [], externalID: nil)
+                 location: nil, notes: nil, url: nil, attendees: [], calendarURL: nil)
     }
 
     private func sampleEvents() -> [CalEvent] {

@@ -28,7 +28,7 @@ final class PerfTests: XCTestCase {
             let s = ix.startOfDay(day).addingTimeInterval(Double(startMin) * 60)
             events.append(CalEvent(id: "e\(i)", calendarID: "c", title: "E\(i)", start: s,
                                    end: s.addingTimeInterval(Double(len) * 60), isAllDay: false,
-                                   location: nil, notes: nil, url: nil, attendees: [], externalID: nil))
+                                   location: nil, notes: nil, url: nil, attendees: [], calendarURL: nil))
         }
         func run() {
             let by = EventLayout.bucket(events, days: days, indexer: ix)

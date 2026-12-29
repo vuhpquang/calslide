@@ -15,7 +15,7 @@ final class EventLayoutTests: XCTestCase {
 
     private func ev(_ id: String, _ s: Date, _ e: Date, allDay: Bool = false) -> CalEvent {
         CalEvent(id: id, calendarID: "c", title: id, start: s, end: e, isAllDay: allDay,
-                 location: nil, notes: nil, url: nil, attendees: [], externalID: nil)
+                 location: nil, notes: nil, url: nil, attendees: [], calendarURL: nil)
     }
 
     func testOvernightEventInBothDays() {
@@ -64,7 +64,7 @@ final class EventLayoutTests: XCTestCase {
                 let s = indexer.startOfDay(d).addingTimeInterval(5 * 3600 + 60)  // inside day d in every zone
                 events.append(CalEvent(id: "e\(d)", calendarID: "c", title: "", start: s,
                                        end: s.addingTimeInterval(1800), isAllDay: false, location: nil,
-                                       notes: nil, url: nil, attendees: [], externalID: nil))
+                                       notes: nil, url: nil, attendees: [], calendarURL: nil))
             }
             let by = EventLayout.bucket(events, days: days, indexer: indexer)
             XCTAssertEqual(by.count, days.count, id)

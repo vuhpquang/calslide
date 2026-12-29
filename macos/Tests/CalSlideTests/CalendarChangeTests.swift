@@ -30,7 +30,7 @@ final class CalendarChangeTests: XCTestCase {
         let event = CalEvent(id: "e", calendarID: "work", title: "Standup",
                              start: hcm.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 9))!,
                              end: hcm.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 10))!, isAllDay: false,
-                             location: nil, notes: nil, url: nil, attendees: [], externalID: nil)
+                             location: nil, notes: nil, url: nil, attendees: [], calendarURL: nil)
         let source = StubSource(calendars: [CalendarInfo(id: "work", title: "Work", color: RGBA(r: 0, g: 0, b: 1),
                                                          sourceID: "g", sourceTitle: "G")], events: [event])
         let now = hcm.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 10, minute: 30))!

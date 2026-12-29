@@ -24,7 +24,7 @@ final class DaySummaryTests: XCTestCase {
     private func ev(_ id: String, cal: String = "work", _ start: Date, _ end: Date, allDay: Bool = false,
                     done: Bool = false) -> CalEvent {
         CalEvent(id: id, calendarID: cal, title: id, start: start, end: end, isAllDay: allDay, location: nil,
-                 notes: nil, url: nil, attendees: [], externalID: nil, isDone: done)
+                 notes: nil, url: nil, attendees: [], calendarURL: nil, isDone: done)
     }
 
     private func info(_ id: String, _ title: String) -> CalendarInfo {

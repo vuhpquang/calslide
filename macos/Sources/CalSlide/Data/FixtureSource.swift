@@ -144,7 +144,7 @@ private struct Generator {
     private mutating func add(id: String, _ cal: String, _ title: String, _ start: Date, _ end: Date, allDay: Bool,
                               location: String?, url: URL?, notes: String?, attendees: [String]) {
         out.append(CalEvent(id: id, calendarID: cal, title: title, start: start, end: end, isAllDay: allDay,
-                            location: location, notes: notes, url: url, attendees: attendees, externalID: nil))
+                            location: location, notes: notes, url: url, attendees: attendees, calendarURL: nil))
     }
 
     // MARK: Generation

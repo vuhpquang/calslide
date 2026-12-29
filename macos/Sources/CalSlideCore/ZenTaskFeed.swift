@@ -70,7 +70,7 @@ public struct ZenTaskFeed: Equatable, Sendable {
             guard overlaps else { return nil }
             return CalEvent(id: i.id, calendarID: Self.calendarID(listId: i.listId), title: i.title, start: start,
                             end: end, isAllDay: i.allDay, location: nil, notes: nil,
-                            url: Self.taskURL(i.taskId), attendees: [], externalID: nil,
+                            url: Self.taskURL(i.taskId), attendees: [], calendarURL: nil,
                             isDone: i.done)
         }
     }

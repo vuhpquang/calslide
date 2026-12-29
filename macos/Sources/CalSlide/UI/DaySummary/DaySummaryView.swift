@@ -206,7 +206,7 @@ struct DaySummaryView: View {
             if let detail = c.detail(item) {
                 EventDetailView(detail: detail, onClose: { detailID = nil },
                                 onOpenInCalendar: {
-                                    CalendarLink.open(externalID: detail.externalID)
+                                    CalendarLink.open(detail.calendarURL)
                                     detailID = nil
                                 },
                                 onOpenInZenTask: {

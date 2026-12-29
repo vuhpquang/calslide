@@ -124,7 +124,9 @@ final class EventKitSource: NSObject, EventSource {
             notes: event.notes,
             url: event.url ?? MeetingLink.find(in: event.notes) ?? MeetingLink.find(in: event.location),
             attendees: attendees,
-            externalID: event.calendarItemExternalIdentifier
+            calendarURL: CalendarAppLink.url(itemID: event.calendarItemIdentifier,
+                                             occurrence: event.hasRecurrenceRules ? event.occurrenceDate : nil,
+                                             timeZone: event.isAllDay ? nil : event.timeZone)
         )
     }
 

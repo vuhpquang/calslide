@@ -42,12 +42,13 @@ public struct CalEvent: Identifiable, Hashable, Sendable {
     public let notes: String?
     public let url: URL?
     public let attendees: [String]
-    public let externalID: String?
+    /// Shows this occurrence in Apple Calendar (`CalendarAppLink`); nil when there is nothing to link to.
+    public let calendarURL: URL?
     /// A completed task (ZenTask): drawn dimmed with a struck-through title. Always false for calendar events.
     public let isDone: Bool
 
     public init(id: String, calendarID: String, title: String, start: Date, end: Date, isAllDay: Bool,
-                location: String?, notes: String?, url: URL?, attendees: [String], externalID: String?,
+                location: String?, notes: String?, url: URL?, attendees: [String], calendarURL: URL?,
                 isDone: Bool = false) {
         self.isDone = isDone
         self.id = id
@@ -60,6 +61,6 @@ public struct CalEvent: Identifiable, Hashable, Sendable {
         self.notes = notes
         self.url = url
         self.attendees = attendees
-        self.externalID = externalID
+        self.calendarURL = calendarURL
     }
 }

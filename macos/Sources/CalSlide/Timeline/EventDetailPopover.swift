@@ -14,7 +14,8 @@ struct EventDetail {
     let meeting: URL?
     let notes: String?
     let attendees: [String]
-    let externalID: String?
+    /// Where "Open in Calendar" goes; nil opens Calendar as it was left.
+    let calendarURL: URL?
     /// A ZenTask task: `zentask://task/<id>`, opened by "Open in ZenTask" instead of "Open in Calendar".
     let taskURL: URL?
     let isDone: Bool
@@ -42,7 +43,7 @@ struct EventDetail {
         meeting = MeetingLink.find(in: [e.url?.absoluteString, e.location, e.notes].compactMap { $0 }.joined(separator: " "))
         notes = (e.notes?.isEmpty ?? true) ? nil : e.notes
         attendees = e.attendees
-        externalID = e.externalID
+        calendarURL = e.calendarURL
         taskURL = e.url.flatMap { $0.scheme == "zentask" ? $0 : nil }
         isDone = e.isDone
     }
@@ -155,13 +156,13 @@ final class EventDetailPopover: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = false  // only the slide animates
         popover.delegate = self
-        let externalID = detail.externalID
+        let calendarURL = detail.calendarURL
         let taskURL = detail.taskURL
         popover.contentViewController = NSHostingController(rootView: EventDetailView(
             detail: detail,
             onClose: { [weak self] in self?.close() },
             onOpenInCalendar: { [weak self] in
-                CalendarLink.open(externalID: externalID)
+                CalendarLink.open(calendarURL)
                 self?.close()
             },
             onOpenInZenTask: { [weak self] in
@@ -203,13 +204,8 @@ enum CalendarLink {
     static let calendarBundleID = "com.apple.iCal"
 
     @MainActor
-    static func open(externalID: String?) {
-        if let externalID,
-           let encoded = externalID.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed),
-           let url = URL(string: "ical://ekevent/\(encoded)?method=show&options=more"),
-           NSWorkspace.shared.open(url) {
-            return
-        }
+    static func open(_ url: URL?) {
+        if let url, NSWorkspace.shared.open(url) { return }
         if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: calendarBundleID) {
             NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
         }

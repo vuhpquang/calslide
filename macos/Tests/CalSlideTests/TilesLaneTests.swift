@@ -16,7 +16,7 @@ final class TilesLaneTests: XCTestCase {
         func date(_ h: Int, _ m: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: h, minute: m))! }
         func ev(_ id: String, _ s: Date, _ e: Date) -> CalEvent {
             CalEvent(id: id, calendarID: "c", title: id, start: s, end: e, isAllDay: false, location: nil, notes: nil,
-                     url: nil, attendees: [], externalID: nil)
+                     url: nil, attendees: [], calendarURL: nil)
         }
         let source = StubSource(calendars: [CalendarInfo(id: "c", title: "C", color: RGBA(r: 0, g: 0, b: 1),
                                                          sourceID: "s", sourceTitle: "S")],
