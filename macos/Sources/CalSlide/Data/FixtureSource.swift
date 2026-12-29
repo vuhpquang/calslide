@@ -111,7 +111,7 @@ private struct Generator {
         Extra(title: "Vendor demo — Fastlane CI", location: nil, url: zoom, attendees: ["Trang Le"]),
         Extra(title: "Analytics office hours", location: "Room Hue · 11F", url: nil, attendees: []),
         Extra(title: "Write quarterly OKRs", location: nil, url: nil, attendees: []),
-        Extra(title: "Coffee with the data team", location: "The Workshop, 27 Ngo Duc Ke", url: nil, attendees: []),
+        Extra(title: "Coffee with the data team", location: "Café by the canal", url: nil, attendees: []),
         Extra(title: "Incident review", location: nil, url: meet, attendees: team),
     ]
 
@@ -190,7 +190,7 @@ private struct Generator {
                     timed(day, &n, "fx-work", "Roadmap check-in", (10, 0), minutes: 45, url: Self.meet,
                           attendees: ["Linh Nguyen"])
                 }
-                timed(day, &n, "fx-personal", "Gym", (6, 30), minutes: 60, location: "California Fitness, Crescent Mall")
+                timed(day, &n, "fx-personal", "Gym", (6, 30), minutes: 60, location: "Riverside Gym, 2nd floor")
             case 3:
                 // Always overlaps: the weekly double-booking.
                 timed(day, &n, "fx-team", "Design review", (14, 0), minutes: 60, location: "Room Hanoi · 12F",
@@ -198,19 +198,19 @@ private struct Generator {
                 timed(day, &n, "fx-work", "Customer call — Linh Phat Logistics", (14, 30), minutes: 45, url: Self.zoom,
                       attendees: ["Hoa Vo", "Minh Tran"])
                 if rng.chance(0.5) {
-                    timed(day, &n, "fx-personal", "Yoga", (19, 0), minutes: 60, location: "Zen Yoga Studio, Phu My Hung")
+                    timed(day, &n, "fx-personal", "Yoga", (19, 0), minutes: 60, location: "Yoga studio, 3rd floor")
                 }
             case 4:
                 timed(day, &n, "fx-work", "1:1 with Minh", (11, 0), minutes: 30, location: "Coffee corner · 12F",
                       attendees: ["Minh Tran"])
-                timed(day, &n, "fx-personal", "Gym", (6, 30), minutes: 60, location: "California Fitness, Crescent Mall")
+                timed(day, &n, "fx-personal", "Gym", (6, 30), minutes: 60, location: "Riverside Gym, 2nd floor")
             case 5:
                 timed(day, &n, "fx-team", "Architecture sync", (15, 0), minutes: 60, url: Self.meet, attendees: Self.team)
-                timed(day, &n, "fx-football", "Football training", (19, 0), minutes: 90, location: "District 7 Sports Complex")
+                timed(day, &n, "fx-football", "Football training", (19, 0), minutes: 90, location: "Football pitch 3")
             default:
                 timed(day, &n, "fx-team", "Demo & retro", (16, 0), minutes: 60, location: "Town hall · 14F",
                       url: Self.meet, attendees: Self.team)
-                timed(day, &n, "fx-personal", "Gym", (6, 30), minutes: 60, location: "California Fitness, Crescent Mall")
+                timed(day, &n, "fx-personal", "Gym", (6, 30), minutes: 60, location: "Riverside Gym, 2nd floor")
             }
             if weekday == 2 {
                 timed(day, &n, "fx-work", "Focus time", (13, 30), minutes: 90)
@@ -223,20 +223,20 @@ private struct Generator {
             }
             if rng.chance(0.25) {
                 timed(day, &n, "fx-personal", rng.pick(["Lunch with Trang", "Lunch with Bao", "Bánh mì run"]), (12, 0),
-                      minutes: 60, location: rng.pick(["Pizza 4P's, Le Thanh Ton", "Bep Me In, Le Thanh Ton"]))
+                      minutes: 60, location: rng.pick(["The corner pizzeria", "Noodle house by the park"]))
             }
         case 7:  // Saturday
-            timed(day, &n, "fx-family", "Kids' swimming lesson", (8, 0), minutes: 60, location: "Saigon South Aquatic Center")
+            timed(day, &n, "fx-family", "Kids' swimming lesson", (8, 0), minutes: 60, location: "City pool")
             if evenWeek {
                 timed(day, &n, "fx-family", "Visit grandparents", (9, 30), minutes: 150, location: "Grandma's house, Thu Duc")
             } else if rng.chance(0.6) {
-                timed(day, &n, "fx-personal", "Grocery run", (10, 0), minutes: 60, location: "Lotte Mart, District 7")
+                timed(day, &n, "fx-personal", "Grocery run", (10, 0), minutes: 60, location: "The market hall")
             }
             timed(day, &n, "fx-football", "Football · District 7 league", (16, 0), minutes: 90,
-                  location: "District 7 Sports Complex")
+                  location: "Football pitch 3")
         default:  // Sunday
             if rng.chance(0.5) {
-                timed(day, &n, "fx-personal", "Brunch with friends", (10, 0), minutes: 90, location: "The Running Bean, Mac Thi Buoi")
+                timed(day, &n, "fx-personal", "Brunch with friends", (10, 0), minutes: 90, location: "Café by the canal")
             }
             timed(day, &n, "fx-personal", "Meal prep", (15, 0), minutes: 60)
             timed(day, &n, "fx-family", "Family dinner", (18, 30), minutes: 120, location: "Home")
@@ -248,14 +248,14 @@ private struct Generator {
         }
         if dom == 18 {
             timed(day, &n, "fx-personal", rng.pick(["Haircut", "Car service", "Pick up dry cleaning"]), (17, 30),
-                  minutes: 45, location: "Phu My Hung")
+                  minutes: 45, location: "Main street, no. 5")
         }
         if dom == 12 && (month == 3 || month == 9 || month == 12) {
-            timed(day, &n, "fx-personal", "Dentist", (17, 30), minutes: 45, location: "Nha Khoa Kim, 120 Nguyen Trai, D1")
+            timed(day, &n, "fx-personal", "Dentist", (17, 30), minutes: 45, location: "Dental clinic, 2nd floor")
         }
         // Third Friday: the overnight bus.
         if weekday == 6 && (15...21).contains(dom) {
-            timed(day, &n, "fx-personal", "Night bus to Da Lat", (22, 30), minutes: 7 * 60, location: "Phuong Trang, Mien Dong station")
+            timed(day, &n, "fx-personal", "Night bus to Da Lat", (22, 30), minutes: 7 * 60, location: "Bus station, gate 4")
         }
         // Second Friday: a three-day family trip (all-day, Fri–Sun), with flights there and back when it flies.
         let trip = FixtureTrip.all[month % FixtureTrip.all.count]
@@ -263,7 +263,7 @@ private struct Generator {
             allDay("fx-trip-\(day)", "fx-family", trip.title, firstDay: day, days: 3)
             if trip.airport != nil {
                 timed(day, &n, "fx-family", "Flight to \(trip.destination)", (7, 15), minutes: trip.flightMinutes,
-                      location: "Tan Son Nhat, Terminal 1")
+                      location: "Airport, Terminal 1")
             }
         }
         if weekday == 1 && (10...16).contains(dom), let airport = trip.airport {
@@ -272,7 +272,7 @@ private struct Generator {
         // A two-day conference every third month.
         if month % 3 == 1 && weekday == 4 && (22...28).contains(dom) {
             allDay("fx-conf-\(day)", "fx-work", "Vietnam Web Summit", firstDay: day, days: 2,
-                   location: "White Palace, Hoang Van Thu")
+                   location: "Convention hall")
         }
         if month == 3 && dom == 14 {
             allDay("fx-bday-\(day)", "fx-family", "Mom's birthday", firstDay: day, days: 1)
