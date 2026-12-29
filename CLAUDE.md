@@ -1,8 +1,8 @@
 # CalSlide — notes for Claude
 
 CalSlide is a **read-only** calendar viewer: a timeline of day columns where the day under the pointer
-slides open (modelled on Timeslide's interaction, with its own look). macOS first (`macos/`, Swift
-Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calslide` (public), branch
+slides open (modelled on Timeslide's interaction, with its own look). macOS (`macos/`, Swift
+Package, macOS 26+) and Android (`android/`, Kotlin + Compose, Android 14+; section "Android" below). Repo `vuhpquang/calslide` (public), branch
 `main` (also the release branch — push straight to it). Bundle id `com.vuhpquang.calslide`.
 
 - Spec: `docs/superpowers/specs/2026-11-29-calslide-design.md`. Plan: `docs/superpowers/plans/2026-11-29-calslide-macos.md`.
@@ -162,7 +162,39 @@ PUBLISH=0 INSTALL=1 scripts/release.sh X.Y.Z /abs/notes.md # office: commit + ta
 Then from the hub: the **first** catalog publish is `scripts/depot-publish.sh calslide --meta` (creates the
 app in the App Depot catalog from `docs/app-depot-apps.json`), then `scripts/depot-publish.sh calslide` after
 each release (must print `published`), and bump the pointer
-`chore: bump calslide submodule (CalSlide X.Y.Z)`. Android (phase 2) will tag `android-vX.Y.Z`, not Latest.
+`chore: bump calslide submodule (CalSlide X.Y.Z)`. Android releases are separate (below).
 
 GitNexus can't parse Swift; don't run `npx gitnexus analyze` in this repo.
 In the hub, bump the pointer with `git add projects/calslide` and commit `chore: bump calslide submodule`.
+
+## Android (`android/`)
+
+Its own version (`android/VERSION`), tags and design notes (`DESIGN.md` §13); spec
+`docs/superpowers/specs/2026-12-29-calslide-android-design.md`. JDK 17:
+`export JAVA_HOME=$HOME/Library/Java/JavaVirtualMachines/corretto-17.0.13/Contents/Home`.
+
+```bash
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleDebug     # debug app = com.vuhpquang.calslide.dev, sends no usage data
+scripts/seed-emulator.sh emulator-5556                  # made-up calendars, emulators only (CLEAR=1 removes them)
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # GestureTest: pinch, two-finger pan, slide. Install both
+adb -s emulator-5556 shell am instrument -w com.vuhpquang.calslide.dev.test/androidx.test.runner.AndroidJUnitRunner
+scripts/release.sh X.Y.Z /abs/notes.md                  # HEAD must be origin/main; tag android-vX.Y.Z, never Latest
+```
+
+Then from the hub `scripts/depot-publish.sh calslide-android` (first time with `--meta` before it).
+
+- **Read-only:** `READ_CALENDAR` only. `ReadOnlyTest` scans the sources and manifests, `release.sh` checks the
+  built APK. Only `data/CalendarProvider.kt` may touch the provider.
+- **GitHub's Latest stays a macOS release** (the Mac's updater reads it): `release.sh` passes `--latest=false` and
+  checks afterwards. The Android updater lists the releases and takes `android-v*` with its APK.
+- Signing: `~/.config/calslide-android-signing/` (keystore + `keystore.properties`, never commit, never print).
+  Android only installs an update signed with the same key, so losing it means every phone has to reinstall.
+  `scripts/release-signer.sha256` pins the certificate. `scripts/make-keystore.sh` refuses to replace a key.
+- `core/` is a port of `CalSlideCore` with its tests: a fix in the slide, lanes or spans belongs in both.
+- Times are epoch milliseconds; a day is a count of dates from 2001-01-01, so it doesn't depend on the zone. All-day events
+  are stored in UTC: always go through `AllDay.localRange`.
+- The canvas reads its state in the draw phase only; nothing may recompose while a finger slides. The hours'
+  column is `TimelineRenderer.gutterDp` (grows with the font size): subtract it before turning an x into a day.
+- Preference keys, `Feature` ids and `SavedView` are file formats: add, never rename.
+- The icon is drawn by `scripts/make-icon.swift` (same art as the Mac's); don't edit the PNGs.

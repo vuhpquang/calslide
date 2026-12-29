@@ -38,14 +38,27 @@ and drag CalSlide to Applications, or install it from App Depot. CalSlide is not
 time, open it from System Settings → Privacy & Security → Open Anyway. It asks once for access to your
 calendars and updates itself from this repository's releases.
 
-macOS 26 or later. An Android version is planned.
+macOS 26 or later.
+
+## On Android
+
+The same strip of days, made for a finger: slide across it and each day opens under your fingertip, then
+stays open to read. Drag the dates to move through time, pinch from a week to a year, tap an event for its
+details. Phones and foldables, light and dark. It shows every calendar Android syncs and can only read them:
+the app never asks for permission to change a calendar.
+
+![CalSlide on an Android phone, light and dark](docs/images/android.png)
+
+Get it from App Depot, or download `CalSlide-X.Y.Z-android.apk` from the newest `android-v…` entry on the
+[releases page](https://github.com/vuhpquang/calslide/releases). It updates itself from there, or through App
+Depot when that is installed. Android 14 or later.
 
 ## Privacy
 
-CalSlide only reads your calendars, on your Mac. It never creates, edits or deletes an event, and your
-calendar data never leaves your Mac. It makes two kinds of network request: the update check against this
+CalSlide only reads your calendars, on your Mac or phone. It never creates, edits or deletes an event, and
+your calendar data never leaves the device. It makes two kinds of network request: the update check against this
 repository's GitHub releases, and anonymous usage data sent to `pulse.vuhpquang.com` — app launches and
-updates, which features are opened (for example "day summary" or "zoom"), the app and macOS version, Mac
+updates, which features are opened (for example "day summary" or "zoom"), the app and system version, device
 model, screen size, language and time zone, with a random install ID. Never calendar names, event titles,
 dates or anything else from your calendars, and never your IP address (the server derives a city-level
 location from it and discards it). Turn it off in Settings → Updates → "Share anonymous usage data".

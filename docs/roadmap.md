@@ -42,5 +42,8 @@ another app's data.
 
 ## Later
 
-- **Android** (phase 2): same viewer on `CalendarContract`; needs its own spec first. Tags `android-vX.Y.Z`,
-  not marked Latest.
+- **Android** (`android/`, first version 0.1.0; spec `docs/superpowers/specs/2026-12-29-calslide-android-design.md`).
+  Not there yet, compared with the Mac: month tiles, day summary, highlighted days, accent colour choice, today's
+  look as options. Worth asking for: a home screen widget, a side agenda on tablets.
+  To try by hand on a real phone: the slide's feel and haptics, a pinch, Open in Calendar on a synced event, an
+  update installed from inside the app.

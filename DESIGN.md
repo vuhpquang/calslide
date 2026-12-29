@@ -382,3 +382,36 @@ What can't draw into a cached bitmap is laid out from the same views instead (`U
 - The System accent swatch shows the system accent's current colour, so with the default blue it looks
   like the Blue preset; the divider before it and its tooltip tell them apart.
 - UI copy uses US spelling ("Accent color", "Custom color"), as macOS does; DESIGN.md prose keeps British.
+
+## 13. Android
+
+The same product and palette, laid out for a finger. Code: `android/app/src/main/kotlin/com/vuhpquang/calslide/`
+(`ui/theme/Theme.kt` = `Palette`, `timeline/TimelineRenderer.kt` = `Metrics`). Accent: the Horizon teal (`#0F7C74`
+light, `#3CC4B4` dark); no accent choice and no Material You, so events keep the only other colours.
+
+| | Phone (< 600 dp) | Unfolded, tablet (≥ 600 dp) |
+|---|---|---|
+| Default zoom (each remembers its own) | 2 weeks | month |
+| Slide falloff σ | 0.55 | 0.9 (the Mac's) |
+| Open day | up to 56 % of the width | 300 dp |
+
+| `Metrics` (dp) | header 56 · hours' column ≥ 40 · all-day row 24 (bar 21, max 3 rows) · row 24 · agenda row 52 · tick 5 · stripe 3 · card inset 1.5, radius 14 · event radius 6 · smallest block 17 |
+|---|---|
+
+- **Type:** Roboto through the theme, canvas text in sp (11 to 13, dates 20). Everything that holds text grows with the
+  font size; checked at 1.5.
+- **Touch:** sideways on the days slides; the dates (or two fingers) pan; pinch zooms; up and down scrolls the open
+  day; a tap opens a day, an event's details, or closes the open day from its empty space. A light tick marks each
+  new day. The day stays open when the finger lifts, because a finger covers what it points at.
+- **Today:** background, border and badge, always on; the open card keeps today's background as on the Mac.
+- **Hours' column (time slots):** its own column, events never run under it. The now label drops AM/PM.
+- **Sheets** for an event and the calendar list; **pages** for Settings and About. Stock Material 3 controls, not restyled.
+- **Accessibility:** the timeline reads as one element that speaks the open day, with actions for next and previous
+  day, zoom and close. With animations off in Android's settings every spring jumps to its end.
+- **Privacy footnote** under "Share anonymous usage data" is the one written-out explanation (consent).
+
+**Render recipe:** an emulator with `android/scripts/seed-emulator.sh <serial>`, `adb shell cmd uimode night yes|no`,
+`adb shell cmd device_state state 0|2` (folded, unfolded), `adb exec-out screencap -p`. Look at: 2 weeks, month, year;
+stacked and time slots; a slide halfway (`input motionevent`); a busy day; the sheets; Settings; font size 1.5.
+
+**Known gaps:** no tiles, summary or highlights. At month zoom on a phone a closed day is ticks only.
