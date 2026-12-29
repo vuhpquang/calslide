@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- Settings only; calendar ids belong to one device, so nothing else is worth moving. -->
+    <cloud-backup><include domain="sharedpref" path="calslide.xml" /></cloud-backup>
+    <device-transfer><include domain="sharedpref" path="calslide.xml" /></device-transfer>
+</data-extraction-rules>
