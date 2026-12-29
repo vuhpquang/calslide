@@ -19,6 +19,7 @@ import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.ui.theme.Palette
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -29,7 +30,7 @@ import kotlin.math.min
 /** Canvas sizes in dp (DESIGN.md, "Android"). */
 object Metrics {
     const val HEADER = 56f
-    const val GUTTER = 40f
+    const val GUTTER_MIN = 40f
     const val ALL_DAY_ROW = 24f
     const val ALL_DAY_BAR = 21f
     const val ALL_DAY_MAX = 3
@@ -104,6 +105,8 @@ class TimelineRenderer(
 
     private val timeFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale)
     private val hourFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h a", locale)
+    /** The now label drops AM/PM: the hours above and below it say which. */
+    private val nowFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm", locale)
     private val timeWidth = small.measureText(if (is24Hour) "00:00" else "00:00 AM")
 
     /** Sizes that hold text grow with the user's font size; the rest stay put. */
@@ -112,6 +115,11 @@ class TimelineRenderer(
     private val agendaRow = Metrics.AGENDA_ROW * textScale
     private val row = Metrics.ROW * textScale
     val allDayRowDp = Metrics.ALL_DAY_ROW * textScale
+    /** The hours' own column, wide enough for its widest label at any font size. */
+    val gutterDp = run {
+        val labels = listOf(10, 12, 22).map { hourFormat.format(LocalTime.of(it, 0)) } + nowFormat.format(LocalTime.of(10, 0))
+        max(Metrics.GUTTER_MIN, labels.maxOf(hour::measureText) / density + 9)
+    }
 
     var hits: List<HitRegion> = emptyList()
         private set
@@ -187,7 +195,7 @@ class TimelineRenderer(
         val header = headerDp * d
         val allDayTop = header + 3 * d
         val top = header + (if (allDayRows > 0) 3 * d + allDayRows * allDayRowDp * d else 0f)
-        val gutter = if (s.timeSlots) Metrics.GUTTER * d else 0f
+        val gutter = if (s.timeSlots) gutterDp * d else 0f
         val regions = ArrayList<HitRegion>()
         maxScroll = 0f
 
@@ -615,11 +623,11 @@ class TimelineRenderer(
         for (h in s.hours.start..s.hours.end step step) {
             val y = top + (h - s.hours.start).toFloat() / (s.hours.end - s.hours.start) * (bottom - top)
             if (now != null && abs(now - y) < 11 * density * textScale) continue
-            val text = hourFormat.format(java.time.LocalTime.of(h % 24, 0))
+            val text = hourFormat.format(LocalTime.of(h % 24, 0))
             canvas.label(text, width - 5 * density - hour.measureText(text), center(hour, y), hour)
         }
         if (now != null) {
-            val text = time(s.data, s.nowMillis / 60_000 * 60_000)
+            val text = nowFormat.format(Instant.ofEpochMilli(s.nowMillis).atZone(s.data.indexer.zone))
             hour.color = palette.now
             val w = hour.measureText(text)
             canvas.label(text, max(1 * density, width - 5 * density - w), center(hour, now), hour)

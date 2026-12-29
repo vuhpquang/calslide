@@ -67,7 +67,7 @@ fun TimelineCanvas(model: TimelineModel, store: CalendarStore, prefs: Prefs, mod
         val renderer = remember(d, density.fontScale, palette, locale, is24) { TimelineRenderer(d, density.fontScale, palette, locale, is24) }
         val data by store.data.collectAsState()
         val bottomInset = WindowInsets.navigationBars.getBottom(density).toFloat()
-        val gutter = if (prefs.timeSlots) Metrics.GUTTER else 0f
+        val gutter = if (prefs.timeSlots) renderer.gutterDp else 0f
         val stripWidth = maxWidth.value - gutter
         SideEffect {
             model.setWidth(stripWidth.toDouble())

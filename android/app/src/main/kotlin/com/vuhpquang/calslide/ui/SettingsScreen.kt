@@ -276,8 +276,10 @@ private fun Updates(app: CalSlideApplication) {
         Line(updateStatus(state, app.updater.version)) { UpdateButton(app, state) }
         val last = app.prefs.lastUpdateCheck
         if (last > 0) {
+            val ago = if (System.currentTimeMillis() - last < DateUtils.MINUTE_IN_MILLIS) "just now"
+            else DateUtils.getRelativeTimeSpanString(last).toString().replaceFirstChar { it.lowercase() }
             Text(
-                "Last checked ${DateUtils.getRelativeTimeSpanString(last).toString().replaceFirstChar { it.lowercase() }}",
+                "Last checked $ago",
                 Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

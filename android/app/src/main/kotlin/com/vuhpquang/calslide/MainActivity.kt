@@ -1,6 +1,10 @@
 package com.vuhpquang.calslide
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
@@ -20,6 +24,10 @@ import com.vuhpquang.calslide.ui.theme.isDark
 class MainActivity : ComponentActivity() {
     private val app get() = application as CalSlideApplication
     private var granted by mutableStateOf(false)
+    /** The zone, the clock or the date changed while the timeline is on screen (travel, midnight). */
+    private val clock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = checkAccess()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,11 +53,22 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         app.timeline.reduceMotion = !ValueAnimator.areAnimatorsEnabled()
         checkAccess()
+        val changes = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
+        changes.addAction(Intent.ACTION_TIME_CHANGED)
+        changes.addAction(Intent.ACTION_DATE_CHANGED)
+        registerReceiver(clock, changes, RECEIVER_NOT_EXPORTED)
         app.updater.onForeground()
+    }
+
+    /** In split screen, Android's settings can change the permission without CalSlide ever stopping. */
+    override fun onResume() {
+        super.onResume()
+        if (app.provider.granted != granted) checkAccess()
     }
 
     override fun onStop() {
         super.onStop()
+        unregisterReceiver(clock)
         app.timeline.save()
         app.usage.onBackground()
     }
