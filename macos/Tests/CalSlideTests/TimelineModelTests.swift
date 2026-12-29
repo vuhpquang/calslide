@@ -217,6 +217,51 @@ final class TimelineModelTests: XCTestCase {
         XCTAssertFalse(model.title.contains("December"))
     }
 
+    // MARK: Hour gutter (time slots)
+
+    func testTimeSlotsGiveTheHoursAColumnBeforeTheDays() {
+        let model = evenModel()
+        XCTAssertEqual(model.gutter, 0)
+        XCTAssertEqual(model.columns(width: 1000).first?.x, 0)
+        prefs.timeSlots = true
+        let gutter = Double(Theme.Size.hourGutter)
+        XCTAssertEqual(model.gutter, gutter)
+        let columns = model.columns(width: 1000)
+        XCTAssertEqual(columns.first?.x, gutter)
+        XCTAssertEqual(columns.last.map { $0.x + $0.width } ?? 0, 1000, accuracy: 1e-6, "the days fill the rest")
+        XCTAssertNil(model.day(at: gutter - 1, width: 1000), "the gutter is no day")
+        XCTAssertEqual(model.day(at: gutter + 1, width: 1000), 9000)
+        model.setView(.tiles)
+        XCTAssertEqual(model.gutter, 0, "Tiles keeps the whole width")
+    }
+
+    func testThePointerInTheGutterOpensNoDay() {
+        prefs.timeSlots = true
+        let model = evenModel(reduceMotion: true)
+        model.hover(x: 60, width: 1000)
+        XCTAssertEqual(model.cardDay, 9000)
+        model.hover(x: 20, width: 1000)
+        XCTAssertNil(model.hoverDay)
+        XCTAssertNil(model.cardDay, "the first day closes when the pointer goes for the hour handles")
+        prefs.interaction = .click
+        XCTAssertEqual(model.click(x: 20, y: 300), .none)
+    }
+
+    func testZoomAndPanMeasureFromTheGutter() {
+        prefs.timeSlots = true
+        let model = evenModel()
+        let gutter = model.gutter
+        let x = gutter + 0.25 * (1000 - gutter)
+        model.magnify(0.2, at: x, width: 1000)
+        XCTAssertEqual(model.span.start + 0.25 * model.span.dayCount, 9007.5, accuracy: 1e-9, "zooms at the pointer")
+        let fresh = evenModel()
+        fresh.pan(byPoints: (1000 - gutter) / 30, width: 1000)
+        XCTAssertEqual(fresh.span.start, 9001, accuracy: 1e-9, "a day's width pans one day")
+        let edge = evenModel()
+        edge.magnify(0.2, at: 5, width: 1000)
+        XCTAssertEqual(edge.span.start, 9000, accuracy: 1e-9, "zooming over the gutter keeps the first day")
+    }
+
     // MARK: Fix round 1
 
     /// Opens day 9008 in Slide and returns a pointer x well inside its (warped) column, far from where the
@@ -729,7 +774,7 @@ final class TimelineModelTests: XCTestCase {
 
     func testTilesWeekKeepsARowForAllDayEventsAndCountsWhatIsHidden() async {
         let all = CalEvent(id: "trip", calendarID: "work", title: "Trip", start: date(2026, 12, 9), end: date(2026, 12, 11),
-                           isAllDay: true, location: nil, notes: nil, url: nil, attendees: [], externalID: nil)
+                           isAllDay: true, location: nil, notes: nil, url: nil, attendees: [], calendarURL: nil)
         let source = StubSource(calendars: [CalendarInfo(id: "work", title: "Work", color: RGBA(r: 0, g: 0, b: 1),
                                                          sourceID: "g", sourceTitle: "G")], events: [all])
         let store = CalendarStore(source: source, indexer: indexer, prefs: prefs)

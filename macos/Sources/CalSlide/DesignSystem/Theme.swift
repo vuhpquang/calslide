@@ -251,8 +251,8 @@ enum Theme {
         static let todayBorder: CGFloat = 1.5
         /// The hour-range handles in the hour gutter (time slots on): a capsule this size…
         static let hourHandle = CGSize(width: 28, height: 6)
-        /// …shown while the pointer is within this many points of the canvas's (Tiles: the open tile's)
-        /// leading edge, over the hour range.
+        /// …shown while the pointer is in the hour gutter: the Timeline's own column for the hours, this wide,
+        /// before the first day (in Tiles, this much of the open tile's leading edge), over the hour range.
         static let hourGutter: CGFloat = 44
         static let nowLine: CGFloat = 2
         static let nowDot: CGFloat = 4
@@ -370,10 +370,11 @@ enum Theme {
         static let guideHoursShort = 3
         static let shortRange = 12
         static let guideDash: [CGFloat] = [2, 4]
-        /// Hour label backdrop: height, horizontal padding, gap above its guide.
+        /// An hour label: its height, and in the Timeline's gutter its distance from the gutter's trailing edge.
         static let labelHeight: CGFloat = 12
+        static let labelInset: CGFloat = 4
+        /// The backdrop behind the open tile's handle hours (they sit over its events).
         static let labelPadding: CGFloat = 4
-        static let labelGap: CGFloat = 2
         static let labelBackdropAlpha: CGFloat = 0.85
     }
 

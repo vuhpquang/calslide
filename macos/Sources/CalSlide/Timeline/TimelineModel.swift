@@ -194,14 +194,24 @@ final class TimelineModel {
         slideProgress.isMoving || slideX?.isMoving == true || slideY?.isMoving == true
     }
 
+    /// Width of the hour gutter at the canvas's leading edge: with time slots on, the Timeline's hour labels and
+    /// handles have a column of their own there and the days start after it. 0 otherwise (Tiles has none).
+    var gutter: Double { prefs.timeSlots && !isTiles ? Double(Theme.Size.hourGutter) : 0 }
+
+    /// The days' columns in a canvas `width` wide, after the hour gutter.
     func columns(width: Double) -> [Column] {
-        ColumnLayout.columns(span: span, width: width, focus: focus, progress: progress,
-                             openWidth: Double(Theme.Size.openDay), interaction: interaction)
+        let gutter = gutter
+        let columns = ColumnLayout.columns(span: span, width: daysWidth(width), focus: focus, progress: progress,
+                                           openWidth: Double(Theme.Size.openDay), interaction: interaction)
+        return gutter == 0 ? columns : columns.map { Column(day: $0.day, x: $0.x + gutter, width: $0.width) }
     }
+
+    /// What the gutter leaves for the days.
+    private func daysWidth(_ width: Double) -> Double { max(width - gutter, 1) }
 
     /// The day whose column (as laid out right now) contains `x`.
     func day(at x: Double, width: Double) -> Int? {
-        guard width > 0, x >= 0, x < width else { return nil }
+        guard width > 0, x >= gutter, x < width else { return nil }
         return columns(width: width).last { x >= $0.x }?.day
     }
 
@@ -300,7 +310,7 @@ final class TimelineModel {
     /// Pans by a horizontal pixel delta (positive = later days come in from the right).
     func pan(byPoints dx: Double, width: Double) {
         guard width > 0 else { return }
-        span = span.panned(byDays: dx / (width / span.dayCount))
+        span = span.panned(byDays: dx / (daysWidth(width) / span.dayCount))
         closeCards()
     }
 
@@ -316,7 +326,7 @@ final class TimelineModel {
         guard width > 0, !isTiles else { return }
         Usage.opened(.zoom)
         self.width = width
-        span = span.zoomed(by: factor, anchor: zoomAnchor(default: x / width))
+        span = span.zoomed(by: factor, anchor: zoomAnchor(default: max(x - gutter, 0) / daysWidth(width)))
         closeCards()
     }
 

@@ -51,6 +51,8 @@ enum Snapshot {
         case accentOrange = "accent-orange"
         case hourHandles = "hour-handles"
         case hourHandlesTiles = "hour-handles-tiles"
+        // 0.4.1: the gutter with AM/PM hours.
+        case hourHandles12h = "hour-handles-12h"
         // 0.2.0: appearance choice and working time.
         case appearanceDarkForced = "appearance-dark-forced"
         case workingTimeSlots = "working-time-slots"
@@ -59,6 +61,7 @@ enum Snapshot {
         case highlightsTimeline = "highlights-timeline"
         case highlightsSlots = "highlights-slots"
         case highlightsTiles = "highlights-tiles"
+        case highlightsOpen = "highlights-open"
         case highlightSelecting = "highlight-selecting"
         case highlightSelectingTiles = "highlight-selecting-tiles"
 
@@ -67,7 +70,7 @@ enum Snapshot {
              .highlightSelectingTiles].contains(self)
         }
         /// The hour-range handles show (as with the pointer in the hour gutter).
-        var showsHourHandles: Bool { self == .hourHandles || self == .hourHandlesTiles }
+        var showsHourHandles: Bool { [.hourHandles, .hourHandlesTiles, .hourHandles12h].contains(self) }
     }
 
     static func run() async {
@@ -280,6 +283,7 @@ enum Snapshot {
         model.setView(state.isTiles ? .tiles : .timeline)
         model.setInteraction(.slide)
         env.prefs.timeSlots = false
+        env.prefs.timeFormat = .system
         env.prefs.accentChoice = .teal
         env.prefs.todayBorder = true
         env.prefs.todayBackground = true
@@ -332,9 +336,10 @@ enum Snapshot {
         case .accentOrange:
             env.prefs.accentChoice = .orange
             model.pose(focus: Double(today) + 0.5, progress: 1)
-        case .hourHandles:
+        case .hourHandles, .hourHandles12h:
             env.prefs.timeSlots = true
             env.prefs.hourRange = HourRange(start: 8, end: 20)
+            if state == .hourHandles12h { env.prefs.timeFormat = .h12 }
         case .appearanceDarkForced:
             // Rendered by `renderForcedDark`, through the app's own `followAppearance()`.
             model.pose(focus: Double(today) + 0.5, progress: 1)
@@ -347,8 +352,9 @@ enum Snapshot {
         case .workingTimeTiles:
             env.prefs.timeSlots = true
             env.prefs.hourRange = HourRange(start: 6, end: 22)
-        case .highlightsTimeline, .highlightsSlots, .highlightsTiles:
+        case .highlightsTimeline, .highlightsSlots, .highlightsTiles, .highlightsOpen:
             setHighlights(fixtureHighlights(today: today, env), env)
+            if state == .highlightsOpen { model.pose(focus: Double(today - 1) + 0.5, progress: 1) }
             env.prefs.timeSlots = state == .highlightsSlots
             if state == .highlightsSlots { env.prefs.hourRange = HourRange(start: 6, end: 22) }
         case .highlightSelecting, .highlightSelectingTiles:

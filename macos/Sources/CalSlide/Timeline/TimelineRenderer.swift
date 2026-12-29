@@ -110,6 +110,9 @@ struct HourArea: Equatable, Sendable {
     /// y of the range's first and last hour.
     let top: CGFloat
     let bottom: CGFloat
+    /// The Timeline's own gutter column: the handles line up with the hour labels' trailing edge, their hours
+    /// inside the gutter. False in Tiles, where the open tile's rail starts here and the hours sit beside them.
+    var isColumn = false
 
     /// The pointer is over the gutter: the handles show.
     func gutterContains(_ p: CGPoint) -> Bool {
@@ -121,7 +124,8 @@ struct HourArea: Equatable, Sendable {
     func handleRect(_ which: HourHandle) -> CGRect {
         let size = Theme.Size.hourHandle
         let y = which == .start ? top : bottom
-        return CGRect(x: minX + Theme.Space.xs, y: y - size.height / 2, width: size.width, height: size.height)
+        let x = isColumn ? minX + Theme.Size.hourGutter - Theme.Slots.labelInset - size.width : minX + Theme.Space.xs
+        return CGRect(x: x, y: y - size.height / 2, width: size.width, height: size.height)
     }
 
     /// The handle under `p` (its capsule plus `Theme.hourHandleSlop`).
@@ -164,6 +168,8 @@ struct TimelineFrame {
     var tints: [Int: HighlightColor] = [:]
     /// The days a header drag is selecting.
     var selection: ClosedRange<Int>?
+    /// Width of the hour gutter before the first column (time slots on), else 0.
+    var gutter: CGFloat = 0
 }
 
 // MARK: Palette (resolved once per appearance)
@@ -174,6 +180,8 @@ struct TimelinePalette {
     /// `canvas`, `todayWashWeekend` over `weekend` (opaque too).
     let canvas, card, separator, label, secondary, tertiary, accent, onAccent, now, weekend: CGColor
     let todayWash, todayWashWeekend: CGColor
+    /// Today's background on the open day's card (opaque), so opening today keeps it.
+    let todayCard: CGColor
     /// The accent for small text (≥ 4.5:1 on the canvas).
     let accentText: CGColor
     /// Text of a Tiles day outside the month, drawn at full opacity over content faded to
@@ -194,11 +202,17 @@ struct TimelinePalette {
         let base: TintBase
     }
 
-    enum TintBase: CaseIterable { case canvas, weekend, today, todayWeekend }
+    enum TintBase: CaseIterable { case canvas, weekend, today, todayWeekend, card, todayCard }
 
     /// A highlighted day's fill over `base` (opaque).
     func tint(_ color: HighlightColor, over base: TintBase) -> CGColor {
         tints[TintKey(color: color, base: base)] ?? canvas
+    }
+
+    /// The open day's card: it keeps the day's highlight tint and today's background.
+    func cardFill(tint color: HighlightColor?, today: Bool) -> CGColor {
+        if let color { return tint(color, over: today ? .todayCard : .card) }
+        return today ? todayCard : card
     }
 
     /// Resolves the tokens under `appearance` (dynamic colours need the drawing appearance set).
@@ -212,16 +226,18 @@ struct TimelinePalette {
             let weekend = Theme.over(Theme.weekend.cgColor, canvas)
             let wash = accent.copy(alpha: Theme.todayWashAlpha(dark: dark)) ?? accent
             let todayWash = Theme.over(wash, canvas), todayWashWeekend = Theme.over(wash, weekend)
+            let card = Theme.card.cgColor, todayCard = Theme.over(wash, card)
             // Highlight tints over every surface: text has to stay readable on all of them.
             var tints: [TintKey: CGColor] = [:]
             let bases: [(TintBase, CGColor)] = [(.canvas, canvas), (.weekend, weekend), (.today, todayWash),
-                                                (.todayWeekend, todayWashWeekend)]
+                                                (.todayWeekend, todayWashWeekend), (.card, card),
+                                                (.todayCard, todayCard)]
             for color in HighlightColor.allCases {
                 let mark = Theme.highlightColor(color, dark: dark).cgColor
                 let wash = mark.copy(alpha: Theme.highlightTintAlpha(dark: dark)) ?? mark
                 for (base, under) in bases { tints[TintKey(color: color, base: base)] = Theme.over(wash, under) }
             }
-            let surfaces = ([canvas, weekend, todayWash, todayWashWeekend, Theme.card.cgColor] + tints.values)
+            let surfaces = ([canvas, weekend, todayWash, todayWashWeekend, card, todayCard] + tints.values)
                 .compactMap { NSColor(cgColor: $0) }
             let secondary = Theme.readableText(.secondaryLabelColor, on: surfaces)
             var tertiary = Theme.readableText(.tertiaryLabelColor, on: surfaces)
@@ -231,11 +247,12 @@ struct TimelinePalette {
             let outside = Theme.outsideSurfaces(surfaces, canvas: NSColor(cgColor: canvas) ?? .white, dark: dark)
             palette = TimelinePalette(
                 isDark: dark,
-                canvas: canvas, card: Theme.card.cgColor, separator: NSColor.separatorColor.cgColor,
+                canvas: canvas, card: card, separator: NSColor.separatorColor.cgColor,
                 label: NSColor.labelColor.cgColor, secondary: secondary.cgColor, tertiary: tertiary.cgColor,
                 accent: accent,
                 onAccent: Theme.onAccent.cgColor, now: Theme.now.cgColor,
                 weekend: weekend, todayWash: todayWash, todayWashWeekend: todayWashWeekend,
+                todayCard: todayCard,
                 accentText: Theme.accentText.cgColor,
                 outsideText: Theme.readableText(.tertiaryLabelColor, on: surfaces + outside).cgColor,
                 doneText: Theme.readableText(.secondaryLabelColor, on: surfaces
@@ -381,6 +398,16 @@ final class TimelineRenderer {
         let top = header + allDayHeight
         let bottom = size.height
 
+        // The hour gutter stays clear of the days: its share of the header's edge, then everything the columns
+        // draw is clipped to the room after it (a day cut off at the leading edge ends there).
+        let gutter = frame.gutter
+        if gutter > 0 {
+            ctx.setFillColor(p.separator)
+            ctx.fill(CGRect(x: 0, y: header - Theme.Size.gridLine, width: gutter, height: Theme.Size.gridLine))
+        }
+        ctx.saveGState()
+        if gutter > 0 { ctx.clip(to: CGRect(x: gutter, y: 0, width: size.width - gutter, height: size.height)) }
+
         // Weekend wash (opaque, pre-composited); none at year zoom, where it would only stripe.
         if frame.shadeWeekends {
             ctx.setFillColor(p.weekend)
@@ -444,7 +471,8 @@ final class TimelineRenderer {
                    height: size.height - 2 * inset.height)
         }
         if let cardDay = frame.cardDay, let c = frame.columns.first(where: { $0.day == cardDay }) {
-            drawCard(cardRect(c), p, ctx)
+            let isToday = c.day == frame.today && frame.todayStyle.background
+            drawCard(cardRect(c), fill: p.cardFill(tint: frame.tints[c.day], today: isToday), p, ctx)
         }
 
         // Hour guides (time slots).
@@ -464,7 +492,7 @@ final class TimelineRenderer {
             ctx.setLineDash(phase: 0, lengths: Theme.Slots.guideDash)
             for h in guideHours {
                 let y = pixelLine(guideY(h))
-                ctx.move(to: CGPoint(x: 0, y: y))
+                ctx.move(to: CGPoint(x: gutter, y: y))
                 ctx.addLine(to: CGPoint(x: size.width, y: y))
             }
             ctx.strokePath()
@@ -479,6 +507,10 @@ final class TimelineRenderer {
             let x = pixelLine(c.x)
             ctx.move(to: CGPoint(x: x, y: 0))
             ctx.addLine(to: CGPoint(x: x, y: size.height))
+        }
+        if gutter > 0 {  // the gutter's edge, also when the first day is cut off or the columns have no lines
+            ctx.move(to: CGPoint(x: pixelLine(gutter), y: 0))
+            ctx.addLine(to: CGPoint(x: pixelLine(gutter), y: size.height))
         }
         ctx.strokePath()
 
@@ -508,22 +540,38 @@ final class TimelineRenderer {
             }
         }
 
+        drawSelection(frame, p, ctx)
+        ctx.restoreGState()  // out of the columns' clip
+
         if frame.timeSlots {
-            drawHourLabels(guideHours, frame, p, ctx, guideY: guideY)
-            let area = HourArea(minX: 0, top: hourY(0), bottom: hourY(1))
+            let area = HourArea(minX: 0, top: hourY(0), bottom: hourY(1), isColumn: true)
             hourArea = area
+            drawHourLabels(guideHours, frame, area, p, ctx, guideY: guideY)
             if frame.showHourHandles {
-                drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, p, ctx)
+                drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, over: p.canvas, p, ctx)
             }
-            if let f = frame.nowFraction, let c = frame.columns.first(where: { $0.day == frame.today }) {
-                let y = hourY(f)
+            if let f = frame.nowFraction, let c = todayColumn {
+                let y = hourY(f), x = max(c.x, gutter)
                 ctx.setFillColor(p.now)
-                ctx.fill(CGRect(x: c.x, y: y - Theme.Size.nowLine / 2, width: c.width, height: Theme.Size.nowLine))
+                ctx.fill(CGRect(x: x, y: y - Theme.Size.nowLine / 2, width: c.x + c.width - x, height: Theme.Size.nowLine))
                 let r = Theme.Size.nowDot
-                ctx.fillEllipse(in: CGRect(x: c.x + Theme.Size.gridLine - r, y: y - r, width: 2 * r, height: 2 * r))
+                ctx.fillEllipse(in: CGRect(x: x + Theme.Size.gridLine - r, y: y - r, width: 2 * r, height: 2 * r))
             }
         }
-        drawSelection(frame, p, ctx)
+        if gutter > 0 {
+            // What a day cut off at the leading edge drew under the gutter can't be clicked or hovered there.
+            let days = CGRect(x: gutter, y: 0, width: size.width - gutter, height: size.height)
+            hits = hits.compactMap { hit in
+                guard hit.rect.minX < gutter else { return hit }
+                let rect = hit.rect.intersection(days)
+                return rect.isEmpty ? nil : HitRegion(rect: rect, eventID: hit.eventID)
+            }
+            pillRegions = pillRegions.compactMap { pill in
+                guard pill.rect.minX < gutter else { return pill }
+                let rect = pill.rect.intersection(days)
+                return rect.isEmpty ? nil : (rect, pill.label)
+            }
+        }
         return hits
     }
 
@@ -844,32 +892,44 @@ final class TimelineRenderer {
         }
     }
 
-    private func drawHourLabels(_ hours: [Int], _ frame: TimelineFrame, _ p: TimelinePalette, _ ctx: CGContext,
-                                guideY: (Int) -> CGFloat) {
+    /// The hours in the gutter, each centred on its guide and set against the gutter's trailing edge. While the
+    /// handles show, an hour too close to a handle's own gives way to it.
+    private func drawHourLabels(_ hours: [Int], _ frame: TimelineFrame, _ area: HourArea, _ p: TimelinePalette,
+                                _ ctx: CGContext, guideY: (Int) -> CGFloat) {
         typealias S = Theme.Slots
-        let backdropColor = p.canvas.copy(alpha: S.labelBackdropAlpha) ?? p.canvas
+        let handles = frame.showHourHandles
+            ? [HourHandle.start, .end].map { Self.columnHandleLabel($0, area.handleRect($0)) } : []
         for h in hours {
             guard let label = frame.hourLabels[h] else { continue }
-            let lw = text.width(label, .small)
-            let y = guideY(h)
-            let backdrop = CGRect(x: Theme.Space.xxs, y: y - S.labelGap - S.labelHeight,
-                                  width: lw + 2 * S.labelPadding, height: S.labelHeight)
-            ctx.setFillColor(backdropColor)
-            ctx.addPath(CGPath(roundedRect: backdrop, cornerWidth: Theme.Radius.hourLabel,
-                               cornerHeight: Theme.Radius.hourLabel, transform: nil))
-            ctx.fillPath()
-            put(label, .small, x: backdrop.minX + S.labelPadding, baseline: centredBaseline(backdrop, .small),
-                maxWidth: lw + Theme.Size.gridLine, p.tertiary, ctx)
+            let line = CGRect(x: area.minX, y: guideY(h) - S.labelHeight / 2,
+                              width: Theme.Size.hourGutter - S.labelInset, height: S.labelHeight)
+            if handles.contains(where: { $0.minY < line.maxY && line.minY < $0.maxY }) { continue }
+            putTrailing(label, .small, in: line, p.tertiary, ctx)
         }
+    }
+
+    /// Where a gutter handle's hour goes: under the first hour's handle, over the last hour's.
+    private static func columnHandleLabel(_ which: HourHandle, _ handle: CGRect) -> CGRect {
+        let height = Theme.Slots.labelHeight, gap = Theme.Space.xxs
+        return CGRect(x: 0, y: which == .start ? handle.maxY + gap : handle.minY - gap - height,
+                      width: handle.maxX, height: height)
+    }
+
+    /// One line against the trailing edge of `rect`, centred in its height (never cut: it may start before it).
+    private func putTrailing(_ string: String, _ style: TextStyle, in rect: CGRect, _ color: CGColor, _ ctx: CGContext) {
+        let width = text.width(string, style)
+        put(string, style, x: rect.maxX - width, baseline: centredBaseline(rect, style),
+            maxWidth: width + Theme.Size.gridLine, color, ctx)
     }
 
     // MARK: Hour handles
 
-    /// The hour range's two handles in the gutter, each with its hour beside it.
-    func drawHourHandles(_ area: HourArea, hours: ClosedRange<Int>, labels: [Int: String], _ p: TimelinePalette,
-                         _ ctx: CGContext) {
+    /// The hour range's two handles, each with its hour: in the Timeline's gutter under or over it, in Tiles
+    /// beside it on a backdrop of `surface` (the open tile's card), as it may lie over an event.
+    func drawHourHandles(_ area: HourArea, hours: ClosedRange<Int>, labels: [Int: String], over surface: CGColor,
+                         _ p: TimelinePalette, _ ctx: CGContext) {
         typealias S = Theme.Slots
-        let backdropColor = p.canvas.copy(alpha: S.labelBackdropAlpha) ?? p.canvas
+        let backdropColor = surface.copy(alpha: S.labelBackdropAlpha) ?? surface
         for which in [HourHandle.start, .end] {
             let rect = area.handleRect(which)
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2,
@@ -878,6 +938,10 @@ final class TimelineRenderer {
             ctx.fillPath()
             let hour = which == .start ? hours.lowerBound : hours.upperBound
             guard let label = labels[hour % 24] else { continue }
+            if area.isColumn {
+                putTrailing(label, .smallStrong, in: Self.columnHandleLabel(which, rect), p.accentText, ctx)
+                continue
+            }
             let lw = text.width(label, .smallStrong)
             let backdrop = CGRect(x: rect.maxX + Theme.Space.xxs, y: rect.midY - S.labelHeight / 2,
                                   width: lw + 2 * S.labelPadding, height: S.labelHeight)
@@ -910,12 +974,13 @@ final class TimelineRenderer {
         return badged ? p.onAccent : p.accentText
     }
 
-    /// The open day's agenda card (Timeline column or Tiles tile): card background, separator stroke.
-    func drawCard(_ rect: CGRect, _ p: TimelinePalette, _ ctx: CGContext) {
+    /// The open day's agenda card (Timeline column or Tiles tile): its background (`TimelinePalette.cardFill`)
+    /// and a separator stroke.
+    func drawCard(_ rect: CGRect, fill: CGColor, _ p: TimelinePalette, _ ctx: CGContext) {
         let path = CGPath(roundedRect: rect, cornerWidth: Theme.Radius.card, cornerHeight: Theme.Radius.card,
                           transform: nil)
         ctx.addPath(path)
-        ctx.setFillColor(p.card)
+        ctx.setFillColor(fill)
         ctx.fillPath()
         ctx.addPath(path)
         ctx.setStrokeColor(p.separator)

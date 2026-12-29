@@ -6,7 +6,7 @@ Package, macOS 26+), Android later (`android/`, phase 2). Repo `vuhpquang/calsli
 `main` (also the release branch — push straight to it). Bundle id `com.vuhpquang.calslide`.
 
 - Spec: `docs/superpowers/specs/2026-11-29-calslide-design.md`. Plan: `docs/superpowers/plans/2026-11-29-calslide-macos.md`.
-- What's next (0.1.1 gaps, the owner's next-phase requests, Android): `docs/roadmap.md`. Read it before
+- What's next (what to try by hand, the owner's next-phase requests, Android): `docs/roadmap.md`. Read it before
   picking up new work.
 - Calendars come from EventKit only (everything macOS syncs: iCloud, Google, Exchange, CalDAV, ICS).
   **Never write to the event store** — `ReadOnlyTests` allows `import EventKit` / `EKEventStore` only in
@@ -40,6 +40,9 @@ per-day is cached per store revision). Tiles stacked costs most: ~35 tiles of te
 changes as the slide resizes them (truncated lines are cached per 2 pt width bucket).
 0.3.0 with 50 highlights (tints, pills, band marks; the bench adds them): timeline stacked p95 3.0 ms, time
 slots 4.4 ms, tiles stacked 3.9 ms, tiles time slots 3.4 ms, year zoom stacked 3.9 ms / time slots 4.8 ms.
+0.4.1 against 0.4.0, 2026-12-29, runs alternated on a Mac under heavy load (so slower than the figures above):
+p95 3.3–3.4 ms against 3.4–3.7 (timeline stacked), 4.4–4.6 against 4.7–5.2 (time slots), 3.8–4.1 against 4.0–4.5
+(tiles stacked), 3.1–3.9 against 3.5–3.7 (tiles time slots): no slower.
 What it cost before: translucent fills over full-height columns (the weekend wash) dominated at 6–7 ms
 p95; the palette now pre-composites it into an opaque colour. Event fills are opaque too (composited over the
 canvas), which took tiles stacked from 5.7 to 3.4 ms p95. Keep large fills opaque. The palette is
@@ -66,6 +69,15 @@ resolved once per appearance and each calendar's fill/tick colours once per stor
 
 ## Gotchas
 
+- Hour gutter (0.4.1): with time slots on, `TimelineModel.gutter` (44 pt; 0 in Tiles and in stacked mode) is the
+  hours' own column. `columns(width:)` already starts after it, `day(at:)` is nil inside it, and pan / zoom
+  measure from it: never turn an x into a day with `x / width`. The renderer clips the days, their hit regions
+  and pill regions to it.
+- Open in Calendar: `CalSlideCore/CalendarAppLink` copies the link EventKit makes itself (undocumented; read from
+  `-[EKEvent showEventURLString]` on macOS 27.3): `calendarItemIdentifier`, not the external one, and the
+  occurrence's date only when the event has recurrence rules. If a macOS update breaks it, read that again.
+- The sidebar's width is remembered by AppKit's split view autosave ("main, SidebarNavigationSplitView"), not by
+  `Prefs`; renaming the window's id `main` would lose it.
 - Appearance and working time (0.2.0): `calslide.appearance` (`system`/`light`/`dark`) is applied through
   `AppEnvironment.followAppearance()` (`NSApp.appearance`), not by `Prefs`. `calslide.workDays` (Calendar
   weekdays, may be empty), `calslide.workStart` / `workEnd` (minutes, 30-min steps, invalid → 540 / 1080),

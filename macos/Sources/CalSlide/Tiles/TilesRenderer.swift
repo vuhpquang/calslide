@@ -125,7 +125,11 @@ extension TimelineRenderer {
         // The open tile's agenda card.
         let cardTile = frame.cardDay.flatMap { day in frame.tiles.first { $0.day == day } }
         func cardRect(_ t: Tile) -> CGRect { t.rect.insetBy(dx: Theme.Size.cardInset.width, dy: Theme.Size.cardInset.width) }
-        if let t = cardTile { drawCard(cardRect(t), p, ctx) }
+        var cardFill = p.card
+        if let t = cardTile {
+            cardFill = p.cardFill(tint: frame.tints[t.day], today: t.day == frame.today && frame.todayStyle.background)
+            drawCard(cardRect(t), fill: cardFill, p, ctx)
+        }
         // Today's border, on the card's outline (it takes the card's place when today is open).
         if frame.todayStyle.border, let t = todayTile { drawTodayBorder(cardRect(t), p, ctx) }
 
@@ -209,7 +213,7 @@ extension TimelineRenderer {
             if bottom > top { hourArea = HourArea(minX: t.rect.minX + Theme.Size.cardInset.width, top: top, bottom: bottom) }
         }
         if frame.showHourHandles, let area = hourArea {
-            drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, p, ctx)
+            drawHourHandles(area, hours: frame.hours, labels: frame.hourLabels, over: cardFill, p, ctx)
         }
         if let selection = frame.selection {
             let half = Theme.Size.todayBorder / 2

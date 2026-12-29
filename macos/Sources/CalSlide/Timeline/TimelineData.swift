@@ -97,6 +97,7 @@ final class TimelineData {
                              offHours: offHours(slots: slots))
         frame.tints = tints
         frame.selection = model.selection
+        frame.gutter = CGFloat(model.gutter)
         return frame
     }
 
@@ -185,10 +186,19 @@ final class TimelineData {
         return grey
     }
 
-    /// "06:00" / "6:00 AM": hour labels in the same locale format as event times.
+    /// "06:00" / "6 AM": hour labels in the clock event times use. With AM/PM the minutes go: "10:00 AM" doesn't
+    /// fit the hour gutter.
     private func hourLabelStrings() -> [Int: String] {
         if hourLabels.isEmpty {
-            for h in 0...23 { hourLabels[h] = timeFormatter.string(from: hourDate(h, of: 0)) }
+            var formatter = timeFormatter
+            if timeFormatter.dateFormat.contains(where: { "abB".contains($0) }) {
+                formatter = DateFormatter()
+                formatter.calendar = timeFormatter.calendar
+                formatter.timeZone = timeFormatter.timeZone
+                formatter.locale = timeFormatter.locale
+                formatter.setLocalizedDateFormatFromTemplate("ha")
+            }
+            for h in 0...23 { hourLabels[h] = formatter.string(from: hourDate(h, of: 0)) }
         }
         return hourLabels
     }
