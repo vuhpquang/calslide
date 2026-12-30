@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.vuhpquang.calslide.core.AccentChoice
 import com.vuhpquang.calslide.core.HourRange
 import com.vuhpquang.calslide.core.WorkingTime
 import java.time.DayOfWeek
@@ -24,6 +25,11 @@ class Prefs(context: Context) {
     private val store: SharedPreferences = context.getSharedPreferences("calslide", Context.MODE_PRIVATE)
 
     var appearance by enum("appearance", Appearance.System)
+    var accent: AccentChoice by Stored(AccentChoice.parse(store.getString("accent", null))) { putString("accent", it.raw) }
+    /** The owner's own colour, kept while another accent is in use. */
+    var customAccent: AccentChoice.Custom? by Stored(AccentChoice.parse(store.getString("customAccent", null)) as? AccentChoice.Custom) {
+        putString("customAccent", it?.raw)
+    }
     var launchView by enum("launchView", LaunchView.LeftOff)
     var timeSlots by flag("timeSlots", false)
     var yearBand by flag("yearBand", true)

@@ -27,6 +27,7 @@ Open the phone, see two weeks at once, drag a finger across them and read each d
 | Remembered | Span, open day, time slots, hidden calendars, every setting. If the open day was today, the next launch opens the new today. |
 
 Not in 0.1.0: month tiles, day summary, highlighted days, widgets, accent choice, tablets' side panel.
+Since then: accent choice (2026-12-30, `DESIGN.md` §13).
 
 ## Architecture (`android/`, package `com.vuhpquang.calslide`, minSdk 34, Compose)
 

@@ -193,7 +193,11 @@ Then from the hub `scripts/depot-publish.sh calslide-android` (first time with `
 - Signing: `~/.config/calslide-android-signing/` (keystore + `keystore.properties`, never commit, never print).
   Android only installs an update signed with the same key, so losing it means every phone has to reinstall.
   `scripts/release-signer.sha256` pins the certificate. `scripts/make-keystore.sh` refuses to replace a key.
-- `core/` is a port of `CalSlideCore` with its tests: a fix in the slide, lanes or spans belongs in both.
+- `core/` is a port of `CalSlideCore` with its tests: a fix in the slide, lanes, spans, tiles, summary or highlights
+  belongs in both. Left out on purpose: the Mac's Click mode and ZenTask's tasks (`DaySummary` has events only).
+- `core/Highlights.encode` / `decode` is the Mac's `calslide.highlights` JSON, readable both ways: add fields, never rename.
+- Colours come from `Palette.of(dark, accent, system)`; there is no fixed light or dark palette. `accent` is for fills on the
+  canvas, `accentText` for anything read. `accent` in the preferences holds the Mac's raw form (`teal` …, `system`, `custom:#RRGGBB`).
 - Times are epoch milliseconds; a day is a count of dates from 2001-01-01, so it doesn't depend on the zone. All-day events
   are stored in UTC: always go through `AllDay.localRange`.
 - The canvas reads its state in the draw phase only; nothing may recompose while a finger slides. The hours'

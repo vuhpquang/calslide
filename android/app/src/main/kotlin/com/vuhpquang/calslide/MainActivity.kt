@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val dark = isDark(app.prefs.appearance)
             LaunchedEffect(dark) { bars(dark) }
-            CalSlideTheme(dark) {
+            CalSlideTheme(dark, app.prefs.accent) {
                 CalSlideApp(app, granted, keys, onAccessChanged = ::checkAccess)
             }
         }

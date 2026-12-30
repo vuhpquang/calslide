@@ -386,8 +386,16 @@ What can't draw into a cached bitmap is laid out from the same views instead (`U
 ## 13. Android
 
 The same product and palette, laid out for a finger. Code: `android/app/src/main/kotlin/com/vuhpquang/calslide/`
-(`ui/theme/Theme.kt` = `Palette`, `timeline/TimelineRenderer.kt` = `Metrics`). Accent: the Horizon teal (`#0F7C74`
-light, `#3CC4B4` dark); no accent choice and no Material You, so events keep the only other colours.
+(`ui/theme/Theme.kt` = `Palette`, `timeline/TimelineRenderer.kt` = `Metrics`).
+
+**Accent:** Settings → General → Accent color offers the Mac's choices: the six presets of §3 (teal by default), the
+system's accent (Android's wallpaper colour, `system_accent1_600` light / `_200` dark) and a custom colour. The row is
+eight 28 dp circles in 48 dp targets, a ring round the one in use, a wallpaper and a palette glyph on the last two; the
+custom colour opens a dialog with Hue, Saturation and Brightness and today's date as it will look in light and in dark.
+Presets are used as they are. The other two are moved in lightness until they read (`core/Contrast`): `accent` (fills and
+strokes on the canvas) ≥ 3:1 on the canvas and the open day, `accentText` (Material's `primary`: buttons, links, values)
+≥ 4.5:1 up to a dialog's surface, text on either ≥ 4.5:1. Today's background follows the accent, and the secondary and
+tertiary text on it is raised to 4.5:1 where a very light or very dark accent needs it (`PaletteTest`).
 
 | By window width, never by device (`core/WindowLayout`) | Compact (< 600 dp, or < 480 dp high) | Medium (600 to 839) | Expanded (≥ 840) |
 |---|---|---|---|
@@ -432,4 +440,5 @@ stacked and time slots; a slide halfway (`input motionevent`); a busy day; the s
 and third (`dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage <task> 1`). Pen, mouse, trackpad
 and keyboard: `PointerTest`, or virtual devices through `/system/bin/uinput` when pen and palm have to overlap.
 
-**Known gaps:** no tiles, summary or highlights. At month zoom on a phone a closed day is ticks only.
+**Known gaps:** no tiles, summary or highlights (their logic is in `core/`: `TileLayout`, `DaySummary`, `Highlight`; the
+screens wait for an approved canvas). At month zoom on a phone a closed day is ticks only.

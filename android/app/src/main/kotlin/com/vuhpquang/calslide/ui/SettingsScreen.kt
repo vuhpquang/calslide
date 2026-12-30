@@ -87,6 +87,7 @@ fun SettingsScreen(app: CalSlideApplication, onAbout: () -> Unit, onBack: () -> 
     Page("Settings", onBack) {
         Section("General") {
             Line("Appearance") { Segments(Appearance.entries, prefs.appearance, { it.label }) { prefs.appearance = it } }
+            AccentRow(prefs)
             Pick("On launch", LaunchView.entries, prefs.launchView, { it.label }) { prefs.launchView = it }
             Toggle("Year overview", prefs.yearBand) { prefs.yearBand = it }
             HoursPick("Time slots from", prefs.hours.startOptions, prefs.hours.start) { prefs.hours = prefs.hours.withStart(it) }

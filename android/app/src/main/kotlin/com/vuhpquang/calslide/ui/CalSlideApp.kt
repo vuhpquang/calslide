@@ -288,7 +288,7 @@ private fun Toggle(label: String, icon: ImageVector, checked: Boolean, onChange:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tip(label: String, content: @Composable () -> Unit) {
+internal fun Tip(label: String, content: @Composable () -> Unit) {
     TooltipBox(
         TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below), { PlainTooltip { Text(label) } }, rememberTooltipState(),
         content = content,

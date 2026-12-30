@@ -6,19 +6,31 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.colorResource
+import com.vuhpquang.calslide.core.AccentChoice
+import com.vuhpquang.calslide.core.AccentPreset
+import com.vuhpquang.calslide.core.Contrast
 import com.vuhpquang.calslide.data.Appearance
 
 /** CalSlide's colours (DESIGN.md §3 and "Android"), as ARGB so the canvas and Compose share one source. */
-class Palette(
+class Palette private constructor(
     val dark: Boolean,
+    /** Fills and strokes on the canvas: today, the span in view, busy days. */
     val accent: Int,
     val onAccent: Int,
+    /** The accent where it is read (buttons, links, values). The same colour, unless a custom one is too faint for text. */
+    val accentText: Int,
+    val onAccentText: Int,
     val accentSoft: Int,
     val now: Int,
     val canvas: Int,
     val card: Int,
+    val menu: Int,
+    val dialog: Int,
     val text: Int,
     val secondary: Int,
     val tertiary: Int,
@@ -42,45 +54,56 @@ class Palette(
             return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
         }
 
-        private fun argb(hex: Long) = (0xFF000000 or hex).toInt()
+        private fun argb(rgb: Int) = (0xFF shl 24) or rgb
 
-        val Light = argb(0xFFFFFF).let { canvas ->
-            Palette(
-                dark = false, accent = argb(0x0F7C74), onAccent = canvas, accentSoft = argb(0xDCEFEC), now = argb(0xE5484D),
-                canvas = canvas, card = canvas, text = argb(0x1B1F1E), secondary = argb(0x57605D), tertiary = argb(0x656E6B),
-                line = argb(0xE2E6E5), off = mix(argb(0x000000), canvas, 0.05f), todayWash = mix(argb(0x0F7C74), canvas, 0.07f), todayCard = mix(argb(0x0F7C74), canvas, 0.07f),
-                eventAlpha = 0.18f,
-            )
-        }
-        val Dark = argb(0x1E1E1E).let { canvas ->
-            Palette(
-                dark = true, accent = argb(0x3CC4B4), onAccent = argb(0x06201D), accentSoft = argb(0x173A36), now = argb(0xFF6B6F),
-                canvas = canvas, card = argb(0x272928), text = argb(0xECEFEE), secondary = argb(0xADB5B2), tertiary = argb(0x9AA3A0),
-                line = argb(0x353938), off = mix(argb(0xFFFFFF), canvas, 0.03f), todayWash = mix(argb(0x3CC4B4), canvas, 0.14f), todayCard = mix(argb(0x3CC4B4), argb(0x272928), 0.14f),
-                eventAlpha = 0.34f,
+        /** [system] is Android's own accent for this appearance. A preset is used as it is; the rest are made to read. */
+        fun of(dark: Boolean, choice: AccentChoice, system: Int): Palette {
+            val canvas = argb(if (dark) 0x1E1E1E else 0xFFFFFF)
+            val card = argb(if (dark) 0x272928 else 0xFFFFFF)
+            val dialog = argb(if (dark) 0x2E3130 else 0xEFF3F2)
+            val accent = when (choice) {
+                is AccentPreset -> argb(if (dark) choice.dark else choice.light)
+                is AccentChoice.Custom -> Contrast.reach(3.0, argb(choice.rgb), card, lighter = dark)
+                AccentChoice.System -> Contrast.reach(3.0, system, card, lighter = dark)
+            }
+            val accentText = Contrast.reach(4.5, accent, dialog, lighter = dark)
+            fun on(color: Int) = if (choice is AccentPreset) argb(if (dark) choice.onDark else 0xFFFFFF) else Contrast.on(color)
+            val soft = if (choice == AccentPreset.Teal) argb(if (dark) 0x173A36 else 0xDCEFEC) else mix(accent, canvas, if (dark) 0.2f else 0.14f)
+            val off = if (dark) mix(argb(0xFFFFFF), canvas, 0.03f) else mix(argb(0x000000), canvas, 0.05f)
+            val todayWash = mix(accent, canvas, if (dark) 0.14f else 0.07f)
+            val todayCard = mix(accent, card, if (dark) 0.14f else 0.07f)
+            // A very light or very dark accent moves today's background: the quiet text keeps up with it.
+            val today = listOf(todayWash, todayCard, mix(off, todayWash, 0.5f), mix(off, todayCard, 0.5f))
+            fun readable(text: Int) = today.fold(argb(text)) { color, surface -> Contrast.reach(4.5, color, surface, lighter = dark) }
+            return Palette(
+                dark, accent, onAccent = on(accent), accentText, onAccentText = on(accentText), accentSoft = soft,
+                now = argb(if (dark) 0xFF6B6F else 0xE5484D), canvas, card, menu = if (dark) card else argb(0xF4F7F6), dialog,
+                text = argb(if (dark) 0xECEFEE else 0x1B1F1E), secondary = readable(if (dark) 0xADB5B2 else 0x57605D),
+                tertiary = readable(if (dark) 0x9AA3A0 else 0x656E6B), line = argb(if (dark) 0x353938 else 0xE2E6E5),
+                off, todayWash, todayCard, eventAlpha = if (dark) 0.34f else 0.18f,
             )
         }
     }
 }
 
-val LocalPalette = staticCompositionLocalOf { Palette.Light }
+val LocalPalette = staticCompositionLocalOf<Palette> { error("outside CalSlideTheme") }
 
 private fun scheme(p: Palette) = if (p.dark) {
     darkColorScheme(
-        primary = Color(p.accent), onPrimary = Color(p.onAccent), primaryContainer = Color(p.accentSoft), onPrimaryContainer = Color(p.text),
-        secondary = Color(p.accent), onSecondary = Color(p.onAccent), secondaryContainer = Color(p.accentSoft), onSecondaryContainer = Color(p.text),
+        primary = Color(p.accentText), onPrimary = Color(p.onAccentText), primaryContainer = Color(p.accentSoft), onPrimaryContainer = Color(p.text),
+        secondary = Color(p.accentText), onSecondary = Color(p.onAccentText), secondaryContainer = Color(p.accentSoft), onSecondaryContainer = Color(p.text),
         background = Color(p.canvas), onBackground = Color(p.text), surface = Color(p.canvas), onSurface = Color(p.text),
         onSurfaceVariant = Color(p.secondary), surfaceContainerLowest = Color(p.canvas), surfaceContainerLow = Color(p.card),
-        surfaceContainer = Color(p.card), surfaceContainerHigh = Color(0xFF2E3130), surfaceContainerHighest = Color(0xFF383C3B),
+        surfaceContainer = Color(p.menu), surfaceContainerHigh = Color(p.dialog), surfaceContainerHighest = Color(0xFF383C3B),
         outline = Color(p.tertiary), outlineVariant = Color(p.line),
     )
 } else {
     lightColorScheme(
-        primary = Color(p.accent), onPrimary = Color(p.onAccent), primaryContainer = Color(p.accentSoft), onPrimaryContainer = Color(p.text),
-        secondary = Color(p.accent), onSecondary = Color(p.onAccent), secondaryContainer = Color(p.accentSoft), onSecondaryContainer = Color(p.text),
+        primary = Color(p.accentText), onPrimary = Color(p.onAccentText), primaryContainer = Color(p.accentSoft), onPrimaryContainer = Color(p.text),
+        secondary = Color(p.accentText), onSecondary = Color(p.onAccentText), secondaryContainer = Color(p.accentSoft), onSecondaryContainer = Color(p.text),
         background = Color(p.canvas), onBackground = Color(p.text), surface = Color(p.canvas), onSurface = Color(p.text),
         onSurfaceVariant = Color(p.secondary), surfaceContainerLowest = Color(p.canvas), surfaceContainerLow = Color(p.canvas),
-        surfaceContainer = Color(0xFFF4F7F6), surfaceContainerHigh = Color(0xFFEDF1F0), surfaceContainerHighest = Color(0xFFE6EBEA),
+        surfaceContainer = Color(p.menu), surfaceContainerHigh = Color(p.dialog), surfaceContainerHighest = Color(0xFFE6EBEA),
         outline = Color(p.tertiary), outlineVariant = Color(p.line),
     )
 }
@@ -92,10 +115,16 @@ fun isDark(appearance: Appearance): Boolean = when (appearance) {
     Appearance.Dark -> true
 }
 
+/** Android's accent, which follows the wallpaper. */
 @Composable
-fun CalSlideTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val palette = if (dark) Palette.Dark else Palette.Light
+fun systemAccent(dark: Boolean): Int = colorResource(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600).toArgb()
+
+@Composable
+fun CalSlideTheme(dark: Boolean, accent: AccentChoice, content: @Composable () -> Unit) {
+    val system = systemAccent(dark)
+    val palette = remember(dark, accent, system) { Palette.of(dark, accent, system) }
+    val colors = remember(palette) { scheme(palette) }
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = scheme(palette), content = content)
+        MaterialTheme(colorScheme = colors, content = content)
     }
 }
