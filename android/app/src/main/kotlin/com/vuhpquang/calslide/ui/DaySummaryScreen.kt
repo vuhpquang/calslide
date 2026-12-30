@@ -258,12 +258,17 @@ private fun Labels(highlights: List<Highlight>, modifier: Modifier, onEdit: (Hig
     }
 }
 
+/** Spread over the line; what would come closer than this wraps. */
+private val Apart = object : Arrangement.Horizontal by Arrangement.SpaceBetween {
+    override val spacing = 16.dp
+}
+
 /** [summary] is null while the day's month is still being read. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Stats(summary: DaySummary?, modifier: Modifier) {
     val free = summary?.freeWorkMinutes
-    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Apart, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Stat(summary?.let { DurationText.of(it.busyMinutes) }, "busy")
         if (summary != null && free == null) Stat("Day off", "no working hours") else Stat(free?.let(DurationText::of), "free in working time")
         Stat(summary?.eventCount?.toString(), if (summary?.eventCount == 1) "event" else "events")

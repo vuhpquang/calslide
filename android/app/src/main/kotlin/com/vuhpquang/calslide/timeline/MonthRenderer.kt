@@ -321,11 +321,11 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
             }
             return 0
         }
-        val ticks = !s.tiles || w < 64 * d
+        val ticks = !s.tiles || w < 64 * d * textScale
         val h = (if (ticks) Metrics.TICK else lerp(18f, 26f, share) * textScale) * d
         val gap = (if (ticks) 2 else 3) * d
         val step = h + gap
-        val inset = if (s.tiles && w > 70 * d) lerp(3f, 7f, share) * d else max(3 * d, w * 0.12f)
+        val inset = if (!ticks) lerp(3f, 7f, share) * d else max(3 * d, w * 0.12f)
         var fits = max(0f, (bottom - top + gap) / step).toInt()
         val more = isOpen && (events.size > fits || hiddenBars > 0)
         if (more) fits = max(0f, (bottom - top - 18 * d * textScale) / step).toInt()
