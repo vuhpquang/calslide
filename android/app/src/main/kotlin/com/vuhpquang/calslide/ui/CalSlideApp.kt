@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +50,9 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -111,6 +115,7 @@ import com.vuhpquang.calslide.timeline.TimelineCanvas
 import com.vuhpquang.calslide.timeline.YearBand
 import com.vuhpquang.calslide.timeline.ZoomPreset
 import com.vuhpquang.calslide.usage.Feature
+import kotlinx.coroutines.flow.first
 import java.time.YearMonth
 import java.time.format.TextStyle
 import kotlin.math.floor
@@ -126,8 +131,28 @@ fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, 
     val width = window.width.value.toDouble()
     val height = window.height.value.toDouble()
     val layout = WindowLayout.of(width, height)
-    val sidebar = WindowLayout.showsSidebar(width, height, app.prefs.sidebar)
-    val toggleCalendars = { if (layout == WindowLayout.Expanded) app.prefs.sidebar = !sidebar else calendars = !calendars }
+    // One column beside the days: the summary folds the calendars away and brings them back.
+    val beside = layout == WindowLayout.Expanded && app.days.summaryDay != null
+    val sidebar = WindowLayout.showsSidebar(width, height, app.prefs.sidebar) && !beside
+    val toggleCalendars = {
+        if (beside) app.days.closeSummary()
+        if (layout == WindowLayout.Expanded) app.prefs.sidebar = !sidebar else calendars = !calendars
+    }
+    LaunchedEffect(layout == WindowLayout.Expanded, granted) {
+        if (!granted) return@LaunchedEffect
+        if (layout == WindowLayout.Expanded) {
+            app.summaryBeside = true
+            if (app.prefs.summaryColumn) {
+                snapshotFlow { app.days.frame }.first { it > 0 } // the days are back where they were left
+                app.days.restoreSummary()
+            }
+            snapshotFlow { app.days.summaryDay != null }.collect { app.prefs.summaryColumn = it }
+        } else if (app.summaryBeside) {
+            // The window lost the room: a column nobody asked to cover the days waits until there is room again.
+            app.summaryBeside = false
+            app.days.closeSummary()
+        }
+    }
     SideEffect {
         keys.handler = handler@{ key ->
             when {
@@ -217,6 +242,8 @@ private fun MainScreen(
     val ready by app.store.ready.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     val empty = granted && ready && data.calendars.isEmpty()
+    /** The summary covers the days: an event picked in it comes up over it. */
+    val over = layout != WindowLayout.Expanded && model.summaryDay != null
     val palm = remember { PalmGuard() }
     val spots = remember { Spots() }
     // The timeline has the focus until Tab takes it to a button, or the first key press would light one up.
@@ -244,7 +271,7 @@ private fun MainScreen(
                 if (month) MonthMenu(title, grid.grid.month, Modifier.weight(1f)) { grid.go(it); grid.save() }
                 else TitleMenu(title, "Change zoom", ZoomPreset.entries, { it.label }, null, Modifier.weight(1f)) { timeline.zoomTo(it) }
                 if (layout == WindowLayout.Compact) Action("Today", Icons.Outlined.Today) { model.goToday() }
-                ViewMenu(view, app::show)
+                if (layout == WindowLayout.Compact) ViewMenu(view, app::show) else ViewSegments(view, names = layout == WindowLayout.Expanded, app::show)
                 if (layout == WindowLayout.Expanded) {
                     val zoomsOut by remember { derivedStateOf { timeline.canZoomOut } }
                     val zoomsIn by remember { derivedStateOf { timeline.canZoomIn } }
@@ -270,16 +297,17 @@ private fun MainScreen(
                         if (month) GridCanvas(grid, app.store, app.prefs, app.highlights, tiles = layout != WindowLayout.Compact, palm, spots, fill)
                         else TimelineCanvas(timeline, app.store, app.prefs, app.highlights, wide, palm, spots, fill)
                         if (layout != WindowLayout.Compact) {
-                            model.selected?.let { event -> spots.event?.let { EventPopover(app, event, it) { model.selected = null } } }
+                            if (spots.line == null && !over) model.selected?.let { event -> spots.event?.let { EventPopover(app, event, it) { model.selected = null } } }
                             if (!covered) app.highlights.draft?.let { draft -> spots.highlight?.let { HighlightPopover(app.highlights, draft, it) } }
                         }
                     }
                 }
+                if (layout == WindowLayout.Expanded) model.summaryDay?.let { DaySummaryColumn(app, model, it, spots) }
             }
         }
     }
-    model.summaryDay?.let { DaySummarySheet(app, model, it) }
-    if (layout == WindowLayout.Compact) model.selected?.let { event -> EventSheet(app, event) { model.selected = null } }
+    if (over) model.summaryDay?.let { DaySummarySheet(app, model, it) }
+    if (layout == WindowLayout.Compact || over) model.selected?.let { event -> EventSheet(app, event) { model.selected = null } }
 }
 
 /** Notes the pen everywhere on the screen, before anything reacts to the hand holding it. */
@@ -349,6 +377,22 @@ private fun ViewMenu(view: MainView, onPick: (MainView) -> Unit) {
         Tip("View") { IconButton({ open = true }) { Icon(view.icon, "View, ${view.label}") } }
         DropdownMenu(open, onDismissRequest = { open = false }, Modifier.widthIn(min = 184.dp)) {
             for (v in MainView.entries) Choice(v.label, v.icon, v == view) { open = false; if (v != view) onPick(v) }
+        }
+    }
+}
+
+/** The three side by side, where the toolbar has the room; without their [names] in a narrow one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ViewSegments(view: MainView, names: Boolean, onPick: (MainView) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 8.dp)) {
+        for (v in MainView.entries) {
+            val current = v == view
+            val icon = @Composable { Icon(v.icon, v.label.takeUnless { names }, Modifier.size(20.dp), tint = if (current) scheme.primary else scheme.onSurfaceVariant) }
+            SegmentedButton(current, { if (!current) onPick(v) }, SegmentedButtonDefaults.itemShape(v.ordinal, MainView.entries.size), icon = { if (names) icon() }) {
+                if (names) Text(v.label) else Tip(v.label) { icon() }
+            }
         }
     }
 }

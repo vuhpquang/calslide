@@ -109,6 +109,11 @@ abstract class DayModel(
         save()
     }
 
+    /** The summary is back beside the days, as it was left. */
+    fun restoreSummary() {
+        if (summaryDay == null) summaryDay = openDay ?: todayIndex
+    }
+
     fun closeSummary() {
         summaryDay = null
     }

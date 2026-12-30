@@ -35,6 +35,8 @@ class Spots {
     /** The event whose details show: its height, its day's width. */
     var event by mutableStateOf<Rect?>(null)
         internal set
+    /** The line of the summary beside the days whose event shows, in dp from that column's top left. */
+    var line by mutableStateOf<Rect?>(null)
     /** The highlight being edited, as it was when its editor opened: the editor stays put while its days change. */
     var highlight by mutableStateOf<Rect?>(null)
         internal set

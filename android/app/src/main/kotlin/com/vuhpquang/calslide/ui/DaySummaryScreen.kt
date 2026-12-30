@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -40,6 +42,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,20 +53,26 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -85,6 +94,7 @@ import com.vuhpquang.calslide.core.TimeText
 import com.vuhpquang.calslide.core.WorkingTime
 import com.vuhpquang.calslide.data.HighlightBook
 import com.vuhpquang.calslide.timeline.DayModel
+import com.vuhpquang.calslide.timeline.Spots
 import com.vuhpquang.calslide.ui.theme.LocalPalette
 import com.vuhpquang.calslide.ui.theme.Palette
 import kotlinx.coroutines.delay
@@ -105,13 +115,40 @@ fun DaySummarySheet(app: CalSlideApplication, model: DayModel, day: Int) {
                 if (it.type == KeyEventType.KeyDown) model.moveSummary(by)
                 true
             }.focusRequester(focus).focusable(),
-        ) { Summary(app, model, day, edge = 20.dp) }
+        ) {
+            // The editor tints the days as it goes: they have to be seen.
+            Summary(app, model, day, 20.dp, 48.dp, onMark = model::closeSummary, onEvent = { e, _ -> model.selected = e })
+        }
     }
 }
 
-/** [edge] is the side margin. */
+/** The same beside the days, where the window has the room: it changes as they slide. An event's popover opens at its line. */
 @Composable
-private fun Summary(app: CalSlideApplication, model: DayModel, day: Int, edge: Dp) {
+fun DaySummaryColumn(app: CalSlideApplication, model: DayModel, day: Int, spots: Spots) {
+    var column by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val density = LocalDensity.current
+    val line = MaterialTheme.colorScheme.outlineVariant
+    Box(Modifier.width(360.dp).fillMaxHeight().onGloballyPositioned { column = it }.drawBehind { drawLine(line, Offset.Zero, Offset(0f, size.height), 1f) }) {
+        Column(Modifier.semantics { paneTitle = "Day summary" }) {
+            Summary(app, model, day, 16.dp, 44.dp, onMark = {}, onClose = model::closeSummary, onEvent = { e, at ->
+                spots.line = column?.takeIf { it.isAttached && at.isAttached }?.localBoundingBoxOf(at)?.let { with(density) { Rect(it.left.toDp().value, it.top.toDp().value, it.right.toDp().value, it.bottom.toDp().value) } }
+                model.selected = e
+            })
+        }
+        val at = spots.line
+        val event = model.selected
+        if (at != null && event != null) EventPopover(app, event, at) {
+            spots.line = null
+            model.selected = null
+        }
+    }
+}
+
+/** [edge] is the side margin; [onMark] runs before a highlight's editor opens. */
+@Composable
+private fun Summary(
+    app: CalSlideApplication, model: DayModel, day: Int, edge: Dp, ribbon: Dp, onMark: () -> Unit, onClose: (() -> Unit)? = null, onEvent: (CalEvent, LayoutCoordinates) -> Unit,
+) {
     val data by app.store.data.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     val is24 = DateFormat.is24HourFormat(LocalContext.current)
@@ -123,9 +160,8 @@ private fun Summary(app: CalSlideApplication, model: DayModel, day: Int, edge: D
         val events = data.day(day)
         DaySummary.make(day, events?.allDay.orEmpty() + events?.timed.orEmpty(), data.calendars, working, isWorkDay, data.indexer)
     }
-    // The editor tints the days as it goes: they have to be seen.
     fun mark(edit: HighlightBook.() -> Unit) {
-        model.closeSummary()
+        onMark()
         app.highlights.edit()
     }
     Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -136,15 +172,15 @@ private fun Summary(app: CalSlideApplication, model: DayModel, day: Int, edge: D
         Action("Previous day", Icons.AutoMirrored.Outlined.KeyboardArrowLeft) { model.moveSummary(-1) }
         Action("Next day", Icons.AutoMirrored.Outlined.KeyboardArrowRight) { model.moveSummary(1) }
         Action("Highlight day", Icons.AutoMirrored.Outlined.Label) { mark { create(data.indexer.date(day)) } }
+        if (onClose != null) Action("Close", Icons.Outlined.Close, onClick = onClose)
     }
     val marks by remember(data.indexer) { derivedStateOf { HighlightIndex(app.highlights.shown, data.indexer) } }
-    val select = { e: CalEvent -> model.selected = e }
     val list = key(day) { rememberLazyListState() }
     LazyColumn(Modifier.fillMaxWidth(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
         val labelled = marks.on(day).filter { it.label.isNotEmpty() }
         if (labelled.isNotEmpty()) item { Labels(labelled, Modifier.padding(horizontal = edge)) { h -> mark { edit(h) } } }
         item { Stats(summary.takeIf { loaded }, Modifier.padding(horizontal = edge).padding(top = 8.dp)) }
-        item { Ribbon(summary, working.takeIf { isWorkDay }, model.todayIndex, data.indexer, times, Modifier.padding(horizontal = edge).padding(top = 16.dp)) }
+        item { Ribbon(summary, working.takeIf { isWorkDay }, model.todayIndex, data.indexer, times, ribbon, Modifier.padding(horizontal = edge).padding(top = 16.dp)) }
         if (!loaded || summary.isEmpty) item {
             Text(
                 if (loaded) "Nothing on this day" else "Loading…", Modifier.padding(horizontal = edge, vertical = 16.dp),
@@ -153,14 +189,14 @@ private fun Summary(app: CalSlideApplication, model: DayModel, day: Int, edge: D
         }
         if (summary.allDay.isNotEmpty()) {
             item { SectionTitle("All day", edge) }
-            items(summary.allDay) { i -> EventLine(i.event, if (i.isSpanning) "Day ${i.dayNumber} of ${i.dayCount}" else null, edge, select) }
+            items(summary.allDay) { i -> EventLine(i.event, if (i.isSpanning) "Day ${i.dayNumber} of ${i.dayCount}" else null, edge, onEvent) }
         }
         if (summary.schedule.isNotEmpty()) {
             item { SectionTitle("Schedule", edge) }
             items(summary.schedule) { entry ->
                 val range = times.range(entry.start, entry.end)
                 when (entry) {
-                    is DaySummary.Item -> EventLine(entry.event, range, edge, select)
+                    is DaySummary.Item -> EventLine(entry.event, range, edge, onEvent)
                     is DaySummary.Free -> FreeLine("Free $range", edge)
                 }
             }
@@ -238,9 +274,9 @@ private fun Stat(value: String?, caption: String) {
 
 /** Midnight to midnight: working hours on a stronger ground, events in their calendars' colours, now as a line. */
 @Composable
-private fun Ribbon(summary: DaySummary, working: WorkingTime?, today: Int, indexer: DayIndexer, times: TimeText, modifier: Modifier) {
+private fun Ribbon(summary: DaySummary, working: WorkingTime?, today: Int, indexer: DayIndexer, times: TimeText, height: Dp, modifier: Modifier) {
     val palette = LocalPalette.current
-    val sheet = if (palette.dark) palette.card else palette.canvas
+    val sheet = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
     val ground = if (palette.dark) Palette.mix(WHITE, sheet, 0.05f) else Palette.mix(BLACK, sheet, 0.06f)
     val work = if (palette.dark) Palette.mix(WHITE, sheet, 0.13f) else Palette.mix(palette.accent, sheet, 0.12f)
     val blocks = remember(summary, indexer) { DayRibbon.blocks(summary, 0.01, indexer) }
@@ -256,7 +292,7 @@ private fun Ribbon(summary: DaySummary, working: WorkingTime?, today: Int, index
     // The labels a big font leaves no room for go first.
     val labels = remember(times, style) { listOf(12, 6, 18, 9).map { it / 24f to measurer.measure(times.hour(it), style, maxLines = 1, softWrap = false) } }
     Column(modifier.clearAndSetSemantics {}) {
-        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(height)) {
             val inset = 3.dp.toPx()
             drawRoundRect(Color(ground), cornerRadius = CornerRadius(8.dp.toPx()))
             if (working != null) {
@@ -316,8 +352,9 @@ private fun Line(modifier: Modifier, edge: Dp, mark: @Composable () -> Unit, con
 private fun Swatch(color: Int) = Box(Modifier.size(12.dp).background(Color(color), RoundedCornerShape(4.dp)))
 
 @Composable
-private fun EventLine(event: CalEvent, detail: String?, edge: Dp, onOpen: (CalEvent) -> Unit) {
-    Line(Modifier.clickable { onOpen(event) }.heightIn(min = 48.dp).padding(vertical = 4.dp), edge, { Swatch(event.color) }) {
+private fun EventLine(event: CalEvent, detail: String?, edge: Dp, onOpen: (CalEvent, LayoutCoordinates) -> Unit) {
+    var at by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Line(Modifier.onGloballyPositioned { at = it }.clickable { at?.let { onOpen(event, it) } }.heightIn(min = 48.dp).padding(vertical = 4.dp), edge, { Swatch(event.color) }) {
         Column(Modifier.weight(1f)) {
             Text(event.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

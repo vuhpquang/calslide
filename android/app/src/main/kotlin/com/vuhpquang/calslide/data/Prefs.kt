@@ -57,6 +57,9 @@ class Prefs(context: Context) {
         putString("highlights", Highlights.encode(it))
     }
 
+    /** The day's summary stands beside the days, in windows with the room for it. */
+    var summaryColumn by flag("summaryColumn", false)
+
     private var sidebarState by mutableStateOf(if (store.contains("sidebar")) store.getBoolean("sidebar", false) else null)
     /** Calendars beside the timeline: what the owner picked, null until they do. */
     var sidebar: Boolean?

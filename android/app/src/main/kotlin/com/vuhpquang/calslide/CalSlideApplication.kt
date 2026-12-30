@@ -30,6 +30,9 @@ class CalSlideApplication : Application() {
     val highlights by lazy { HighlightBook(prefs, usage::opened) }
     val updater by lazy { AppUpdater(this, prefs, scope) }
 
+    /** The summary that shows stands beside the days, not over them. */
+    var summaryBeside = false
+
     fun show(view: MainView) {
         val before = days
         prefs.mainView = view
