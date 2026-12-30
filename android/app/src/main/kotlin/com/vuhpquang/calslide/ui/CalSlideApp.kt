@@ -91,6 +91,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -99,6 +100,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -278,7 +280,7 @@ private fun MainScreen(
                     TextButton({ model.goToday() }) { Text("Today") }
                     Action("Later", Icons.AutoMirrored.Outlined.KeyboardArrowRight) { model.page(1) }
                 }
-                if (month) MonthMenu(title, grid.grid.month, Modifier.weight(1f)) { grid.go(it); grid.save() }
+                if (month) MonthMenu(title, grid.grid.title(locale, short = true), grid.grid.month, Modifier.weight(1f)) { grid.go(it); grid.save() }
                 else TitleMenu(title, "Change zoom", ZoomPreset.entries, { it.label }, null, Modifier.weight(1f)) { timeline.zoomTo(it) }
                 if (layout == WindowLayout.Compact) Action("Today", Icons.Outlined.Today) { model.goToday() }
                 if (layout == WindowLayout.Compact) ViewMenu(view, app::show) else ViewSegments(view, names = layout == WindowLayout.Expanded, app::show)
@@ -335,15 +337,22 @@ private fun Modifier.watchPen(palm: PalmGuard) = pointerInput(palm) {
 
 /** What is in view; tapping it offers the spans a pinch would reach, or the year's months. */
 @Composable
-private fun <T> TitleMenu(title: String, does: String, options: List<T>, label: (T) -> String, current: T?, modifier: Modifier, onPick: (T) -> Unit) {
+private fun <T> TitleMenu(
+    title: String, does: String, options: List<T>, label: (T) -> String, current: T?, modifier: Modifier, short: String = title, onPick: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
+    var room by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    val style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    // The padding and the arrow take 36 dp.
+    val fits = short == title || measurer.measure(title, style, maxLines = 1).size.width + with(LocalDensity.current) { 36.dp.roundToPx() } <= room
+    Box(modifier.onSizeChanged { room = it.width }) {
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = does) { open = true }
                 .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(if (fits) title else short, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
@@ -353,10 +362,10 @@ private fun <T> TitleMenu(title: String, does: String, options: List<T>, label: 
 }
 
 @Composable
-private fun MonthMenu(title: String, month: YearMonth, modifier: Modifier, onPick: (YearMonth) -> Unit) {
+private fun MonthMenu(title: String, short: String, month: YearMonth, modifier: Modifier, onPick: (YearMonth) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val months = remember(month.year) { (1..12).map { YearMonth.of(month.year, it) } }
-    TitleMenu(title, "Change month", months, { it.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { c -> c.titlecase(locale) } }, month, modifier, onPick)
+    TitleMenu(title, "Change month", months, { it.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { c -> c.titlecase(locale) } }, month, modifier, short, onPick)
 }
 
 /** One entry of a menu; the one in use is marked. */

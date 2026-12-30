@@ -213,7 +213,8 @@ abstract class DayPainter(
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, fill)
         stripe(canvas, e.color, left, top, bottom)
         if (h < 17 * d) return
-        val overlap = !e.isAllDay && data.overlaps(e)
+        // Where the dot would leave no room for the name, the name wins.
+        val overlap = !e.isAllDay && w >= 56 * d && data.overlaps(e)
         val textEnd = right - (if (overlap) 14 else 5) * d
         val middle = (top + bottom) / 2
         var x = left + (Metrics.STRIPE + 7) * d

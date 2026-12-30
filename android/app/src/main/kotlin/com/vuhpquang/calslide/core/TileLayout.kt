@@ -15,9 +15,9 @@ data class MonthGrid(val month: YearMonth, val weeks: List<List<Int>>, val month
         return if (row < 0) null else TilePosition(row, weeks[row].indexOf(day))
     }
 
-    /** "December 2026". */
-    fun title(locale: Locale): String =
-        DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month).replaceFirstChar { it.titlecase(locale) }
+    /** "December 2026", or "Dec 2026" where that is too long. */
+    fun title(locale: Locale, short: Boolean = false): String =
+        DateTimeFormatter.ofPattern(if (short) "LLL yyyy" else "LLLL yyyy", locale).format(month).replaceFirstChar { it.titlecase(locale) }
 
     companion object {
         /** The month [day] is in, its weeks starting on [firstDay]. */

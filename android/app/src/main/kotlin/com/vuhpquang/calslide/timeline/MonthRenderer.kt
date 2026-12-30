@@ -188,8 +188,11 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
         fill.color = if (open == null) palette.card else ground(s, open, card = true)
         canvas.drawPath(shape, fill)
         stroke.color = palette.accent
+        // The frame a slide only leans towards is a hint of one.
+        stroke.alpha = (min(1.0, 2 * week.frame / s.layout.rows.sumOf { it.frame }) * 255).toInt()
         stroke.strokeWidth = 1.5f * d
         canvas.drawPath(shape, stroke)
+        stroke.alpha = 255
     }
 
     /** Today keeps the accent's outline while another day is open. */
@@ -266,12 +269,13 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
             val x = (columns[c].x * d).toFloat()
             val w = (columns[c].width * d).toFloat()
             val hiddenBars = bars.count { marks.count + it.row >= shownRows && day in it.firstDay..it.lastDay }
-            val hidden = hiddenBars + events(canvas, s, day, x, w, eventsTop, bottom - 3 * d, share, hiddenBars, regions)
+            val hidden = hiddenBars + events(canvas, s, day, x, w, eventsTop, bottom - (if (day == s.today) 5 else 3) * d, share, hiddenBars, regions)
             if (day !in s.layout.grid.monthDays && !(day == s.openDay && s.openness > 0.5)) {
                 // Days of the months around, faded into their own ground.
                 fill.color = ground(s, day)
                 fill.alpha = ((1 - share) * OUTSIDE).toInt()
-                canvas.drawRect(x + d, max(y + d, barsTop - 2 * d), x + w - 1, bottom, fill)
+                // From line to line, so nothing of a bar that goes on shows through between two of them.
+                canvas.drawRect(if (c > 0 && days[c - 1] !in s.layout.grid.monthDays) x else x + 1, barsTop - 2 * d, x + w, bottom, fill)
                 fill.alpha = 255
             }
             date(canvas, s, day, x, w, y, share, if (s.tiles && share <= 0.5f) hidden else 0)
@@ -394,7 +398,7 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
         val step = h + 3 * d
         if (timed.isEmpty() && s.data.isLoaded(day)) {
             small.alpha = ((share - 0.6f) / 0.4f * 255).toInt().coerceIn(0, 255)
-            canvas.label(if (allDay.isEmpty()) "No events" else "Nothing else", 18 * d, center(small, listTop + 14 * d * textScale), small)
+            canvas.label(if (allDay.isEmpty()) "No events" else "Nothing else", 14 * d, center(small, listTop + 14 * d * textScale), small)
             small.alpha = 255
         }
         maxScroll = max(0f, (timed.size * step + 5 * d - (bottom - listTop)) / d)

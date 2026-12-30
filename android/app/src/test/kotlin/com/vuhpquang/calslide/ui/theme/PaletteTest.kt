@@ -66,6 +66,11 @@ class PaletteTest {
     }
 
     /** Whatever the owner picks: every hue, pale to vivid, dark to bright. */
+    @Test fun theSnackbarsButtonReads() = each { name, p ->
+        atLeast(4.5, "$name: undo on a snackbar", p.inverseAccent, p.inverse)
+        atLeast(4.5, "$name: text on a snackbar", p.onInverse, p.inverse)
+    }
+
     @Test fun anyCustomColourStaysReadable() {
         val picks = buildList {
             for (r in 0..255 step 51) for (g in 0..255 step 51) for (b in 0..255 step 51) add(AccentChoice.Custom((r shl 16) or (g shl 8) or b))

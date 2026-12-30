@@ -36,13 +36,16 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -50,9 +53,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,7 +100,8 @@ private const val EDIT = "Edit highlight"
 @Composable
 private fun Editor(book: HighlightBook, draft: Highlight, picking: Boolean?, onPicking: (Boolean?) -> Unit, modifier: Modifier) {
     val palette = LocalPalette.current
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var width by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    Column(modifier.fillMaxWidth().onSizeChanged { width = it.width }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             if (book.isNew) NEW else EDIT, Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
@@ -107,11 +113,18 @@ private fun Editor(book: HighlightBook, draft: Highlight, picking: Boolean?, onP
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             for (c in HighlightColor.entries) Swatch(c.name, Color(palette.highlight(c)), draft.color == c, Modifier.weight(1f)) { book.change(draft.copy(color = c)) }
         }
+        val from = shortDate(draft.start)
+        val to = shortDate(draft.end)
+        // Side by side while both dates can be read whole, if need be in a smaller size.
+        val measurer = rememberTextMeasurer()
+        val room = with(LocalDensity.current) { (width - 12.dp.toPx()) / 2 - 68.dp.toPx() } // the field's padding and its icon
+        val style = listOf(MaterialTheme.typography.bodyLarge, MaterialTheme.typography.bodyMedium)
+            .firstOrNull { style -> listOf(from, to).all { measurer.measure(it, style, maxLines = 1).size.width <= room } }
         val fields = @Composable { m: Modifier ->
-            DateField("From", draft.start, m) { onPicking(true) }
-            DateField("To", draft.end, m) { onPicking(false) }
+            DateField("From", from, style ?: MaterialTheme.typography.bodyLarge, m) { onPicking(true) }
+            DateField("To", to, style ?: MaterialTheme.typography.bodyLarge, m) { onPicking(false) }
         }
-        if (LocalDensity.current.fontScale > 1.3f) fields(Modifier.fillMaxWidth())
+        if (style == null) fields(Modifier.fillMaxWidth())
         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { fields(Modifier.weight(1f)) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             if (!book.isNew) {
@@ -131,16 +144,18 @@ private fun Editor(book: HighlightBook, draft: Highlight, picking: Boolean?, onP
     }
 }
 
+/** The weekday helps in the weeks around; further away the year does. */
+@Composable
+private fun shortDate(date: LocalDate): String =
+    DateTimeFormatter.ofPattern(if (date.year == LocalDate.now().year) "EEE d MMM" else "d MMM yyyy", LocalConfiguration.current.locales[0]).format(date)
+
 /** Looks like the label's field, opens Android's calendar. */
 @Composable
-private fun DateField(label: String, date: LocalDate, modifier: Modifier, onClick: () -> Unit) {
-    val locale = LocalConfiguration.current.locales[0]
-    // The weekday helps in the weeks around; further away the year does.
-    val text = DateTimeFormatter.ofPattern(if (date.year == LocalDate.now().year) "EEE d MMM" else "d MMM yyyy", locale).format(date)
+private fun DateField(label: String, text: String, style: TextStyle, modifier: Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(modifier.clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "$label, $text" }) {
         OutlinedTextField(
-            text, {}, Modifier.fillMaxWidth().clearAndSetSemantics {}, enabled = false, singleLine = true, label = { Text(label) },
+            text, {}, Modifier.fillMaxWidth().clearAndSetSemantics {}, enabled = false, textStyle = style, singleLine = true, label = { Text(label) },
             trailingIcon = { Icon(Icons.Outlined.CalendarToday, null, Modifier.size(20.dp)) },
             colors = OutlinedTextFieldDefaults.colors(
                 disabledTextColor = scheme.onSurface, disabledBorderColor = scheme.outline, disabledLabelColor = scheme.onSurfaceVariant,

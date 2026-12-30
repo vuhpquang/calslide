@@ -58,6 +58,10 @@ class Palette private constructor(
     val card: Int,
     val menu: Int,
     val dialog: Int,
+    /** A snackbar: the other appearance's surface, with text and an accent that read on it. */
+    val inverse: Int,
+    val onInverse: Int,
+    val inverseAccent: Int,
     val text: Int,
     val secondary: Int,
     val tertiary: Int,
@@ -110,6 +114,8 @@ class Palette private constructor(
             }
             val accentText = Contrast.reach(4.5, accent, dialog, lighter = dark)
             fun on(color: Int) = if (choice is AccentPreset) argb(if (dark) choice.onDark else 0xFFFFFF) else Contrast.on(color)
+            val inverse = argb(if (dark) 0xECEFEE else 0x2E3130)
+            val inverseAccent = Contrast.reach(4.5, if (choice is AccentPreset) argb(if (dark) choice.light else choice.dark) else accent, inverse, lighter = !dark)
             val soft = if (choice == AccentPreset.Teal) argb(if (dark) 0x173A36 else 0xDCEFEC) else mix(accent, canvas, if (dark) 0.2f else 0.14f)
             val off = if (dark) mix(argb(0xFFFFFF), canvas, 0.03f) else mix(argb(0x000000), canvas, 0.05f)
             val todayWash = mix(accent, canvas, if (dark) 0.14f else 0.07f)
@@ -120,6 +126,7 @@ class Palette private constructor(
             return Palette(
                 dark, accent, onAccent = on(accent), accentText, onAccentText = on(accentText), accentSoft = soft,
                 now = argb(if (dark) 0xFF6B6F else 0xE5484D), canvas, card, menu = if (dark) card else argb(0xF4F7F6), dialog,
+                inverse, onInverse = argb(if (dark) 0x1B1F1E else 0xECEFEE), inverseAccent,
                 text = argb(if (dark) 0xECEFEE else 0x1B1F1E), secondary = readable(if (dark) 0xADB5B2 else 0x57605D),
                 tertiary = readable(if (dark) 0x9AA3A0 else 0x656E6B), line = argb(if (dark) 0x353938 else 0xE2E6E5),
                 off, todayWash, todayCard, eventAlpha = if (dark) 0.34f else 0.18f,
@@ -137,6 +144,7 @@ private fun scheme(p: Palette) = if (p.dark) {
         background = Color(p.canvas), onBackground = Color(p.text), surface = Color(p.canvas), onSurface = Color(p.text),
         onSurfaceVariant = Color(p.secondary), surfaceContainerLowest = Color(p.canvas), surfaceContainerLow = Color(p.card),
         surfaceContainer = Color(p.menu), surfaceContainerHigh = Color(p.dialog), surfaceContainerHighest = Color(0xFF383C3B),
+        inverseSurface = Color(p.inverse), inverseOnSurface = Color(p.onInverse), inversePrimary = Color(p.inverseAccent),
         outline = Color(p.tertiary), outlineVariant = Color(p.line), error = Color(0xFFFF8A8D), onError = Color(0xFF3A0A0C),
     )
 } else {
@@ -146,6 +154,7 @@ private fun scheme(p: Palette) = if (p.dark) {
         background = Color(p.canvas), onBackground = Color(p.text), surface = Color(p.canvas), onSurface = Color(p.text),
         onSurfaceVariant = Color(p.secondary), surfaceContainerLowest = Color(p.canvas), surfaceContainerLow = Color(p.canvas),
         surfaceContainer = Color(p.menu), surfaceContainerHigh = Color(p.dialog), surfaceContainerHighest = Color(0xFFE6EBEA),
+        inverseSurface = Color(p.inverse), inverseOnSurface = Color(p.onInverse), inversePrimary = Color(p.inverseAccent),
         outline = Color(p.tertiary), outlineVariant = Color(p.line),
     )
 }
