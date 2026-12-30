@@ -3,9 +3,11 @@ package com.vuhpquang.calslide.timeline
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.core.graphics.PathParser
 import com.vuhpquang.calslide.core.AllDayBar
 import com.vuhpquang.calslide.core.CalEvent
 import com.vuhpquang.calslide.core.Column
@@ -16,6 +18,7 @@ import com.vuhpquang.calslide.core.TimeSpan
 import com.vuhpquang.calslide.core.TimedFrame
 import com.vuhpquang.calslide.core.WorkingTime
 import com.vuhpquang.calslide.data.CalendarData
+import com.vuhpquang.calslide.ui.AppIcons
 import com.vuhpquang.calslide.ui.theme.Palette
 import java.time.DayOfWeek
 import java.time.Instant
@@ -124,6 +127,9 @@ class TimelineRenderer(
 
     var hits: List<HitRegion> = emptyList()
         private set
+    /** The open day's summary button, in dp. */
+    var summaryButton: RectF? = null
+        private set
     var maxScroll = 0f
         private set
 
@@ -199,6 +205,7 @@ class TimelineRenderer(
         val gutter = if (s.timeSlots) gutterDp * d else 0f
         val regions = ArrayList<HitRegion>()
         maxScroll = 0f
+        summaryButton = null
 
         canvas.save()
         canvas.translate(gutter, 0f)
@@ -339,7 +346,9 @@ class TimelineRenderer(
                 c.width >= 44 -> {
                     val left = x + 10 * d
                     val name = if (c.width >= 150) "${i.full}, ${i.month}" else i.short
-                    canvas.label(cut(name, w - 14 * d, weekday), left, center(weekday, nameLine - 2 * d), weekday)
+                    val button = cardShare(s, c).takeIf { c.width >= 100 } ?: 0f
+                    canvas.label(cut(name, w - (14 + button * BUTTON_ROOM) * d, weekday), left, center(weekday, nameLine - 2 * d), weekday)
+                    if (button > 0) summaryIcon(canvas, x + w - 26 * d, header * 0.52f, button)
                     val numberWidth = date.measureText(i.number)
                     if (isToday) {
                         fill.color = palette.accent
@@ -384,6 +393,21 @@ class TimelineRenderer(
         stroke.color = palette.line
         stroke.strokeWidth = 1f
         canvas.drawLine(0f, header, s.columns.last().right.toFloat() * d, header, stroke)
+    }
+
+    private val ribbon = PathParser.createPathFromPathData(AppIcons.RIBBON)
+
+    /** Opens the day's summary: on the open day only, and gone with it. Centre in px. */
+    private fun summaryIcon(canvas: Canvas, x: Float, y: Float, share: Float) {
+        fill.color = palette.accent
+        fill.alpha = (share * 255).toInt()
+        canvas.save()
+        canvas.translate(x - 12 * density, y - 12 * density)
+        canvas.scale(density, density)
+        canvas.drawPath(ribbon, fill)
+        canvas.restore()
+        fill.alpha = 255
+        if (share > 0.5f) summaryButton = RectF(x / density - 24, y / density - 24, x / density + 24, y / density + 24)
     }
 
     // MARK: all-day bars
@@ -584,6 +608,11 @@ class TimelineRenderer(
             val used = title.measureText(name) + 8 * d
             if (room - used >= timeWidth) canvas.label(time(s.data, e.start), x + used, center(small, first), small)
         }
+    }
+
+    private companion object {
+        /** What the open day's name leaves to the summary button, dp. */
+        const val BUTTON_ROOM = 38f
     }
 
     private fun nowFraction(s: FrameState): Float? {

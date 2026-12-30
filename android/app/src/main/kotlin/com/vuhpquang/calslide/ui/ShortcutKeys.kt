@@ -12,6 +12,8 @@ const val KEY_ZOOM = 0.8
 /** Carries the activity's key presses to whatever screen is up. */
 class ShortcutKeys {
     var handler: (Shortcut) -> Boolean = { false }
+    /** The days have the focus. Elsewhere Space presses the button Tab stopped at. */
+    var onDays = false
     private var taken = 0
 
     /** True when the key was a shortcut; its release is swallowed with it. */
@@ -19,6 +21,7 @@ class ShortcutKeys {
         if (event.action == KeyEvent.ACTION_UP) return (taken == event.keyCode).also { if (it) taken = 0 }
         if (event.action != KeyEvent.ACTION_DOWN || event.isMetaPressed) return false
         val shortcut = Shortcut.of(event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isShiftPressed) ?: return false
+        if (shortcut == Shortcut.DaySummary && !onDays) return false
         if (!handler(shortcut)) return false
         taken = event.keyCode
         return true
@@ -43,6 +46,7 @@ fun perform(key: Shortcut, app: CalSlideApplication): Boolean {
         Shortcut.ZoomIn -> model.zoomBy(KEY_ZOOM)
         Shortcut.ZoomOut -> model.zoomBy(1 / KEY_ZOOM)
         Shortcut.TimeSlots -> { prefs.timeSlots = !prefs.timeSlots; app.usage.opened(Feature.TimeSlots) }
+        Shortcut.DaySummary -> if (model.summaryDay == null) model.showSummary() else model.closeSummary()
         Shortcut.EarlierStart -> return hours(prefs.hours.withStart(prefs.hours.start - 1))
         Shortcut.LaterStart -> return hours(prefs.hours.withStart(prefs.hours.start + 1))
         Shortcut.EarlierEnd -> return hours(prefs.hours.withEnd(prefs.hours.end - 1))

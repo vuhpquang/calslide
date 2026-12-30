@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -89,7 +90,6 @@ import androidx.compose.ui.unit.toSize
 import com.vuhpquang.calslide.CalSlideApplication
 import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.core.Shortcut
-import com.vuhpquang.calslide.core.SpanTitle
 import com.vuhpquang.calslide.core.WindowLayout
 import com.vuhpquang.calslide.timeline.EventSpot
 import com.vuhpquang.calslide.timeline.TimelineCanvas
@@ -129,7 +129,7 @@ fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, 
         LaunchedEffect(settings) { if (settings) focusManager.clearFocus(force = true) }
         Box(if (settings) Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics {} else Modifier) {
             MainScreen(
-                app, granted, layout, sidebar, covered = settings, onAccessChanged, onCalendars = toggleCalendars,
+                app, granted, layout, sidebar, covered = settings, keys, onAccessChanged, onCalendars = toggleCalendars,
                 onSettings = { settings = true; app.usage.opened(Feature.Settings) },
             )
         }
@@ -169,7 +169,7 @@ private fun Pushed(visible: Boolean, onBack: () -> Unit, content: @Composable ()
 
 @Composable
 private fun MainScreen(
-    app: CalSlideApplication, granted: Boolean, layout: WindowLayout, sidebar: Boolean, covered: Boolean, onAccessChanged: () -> Unit,
+    app: CalSlideApplication, granted: Boolean, layout: WindowLayout, sidebar: Boolean, covered: Boolean, keys: ShortcutKeys, onAccessChanged: () -> Unit,
     onCalendars: () -> Unit, onSettings: () -> Unit,
 ) {
     val model = app.timeline
@@ -183,7 +183,7 @@ private fun MainScreen(
     val focus = remember { FocusRequester() }
     LaunchedEffect(granted, empty, covered) { if (granted && !empty && !covered) focus.requestFocus() }
     val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { WindowLayout.MEDIUM_FROM.dp.toPx() }
-    val title by remember(locale, data.indexer) { derivedStateOf { SpanTitle.make(model.span, data.indexer, locale, model.openDay) } }
+    val title by remember(locale, data.indexer) { derivedStateOf { model.title(data.indexer, locale) } }
     val year by remember(data.indexer) {
         derivedStateOf { data.indexer.date(model.openDay ?: floor(model.span.start + model.span.dayCount / 2).toInt()).year }
     }
@@ -225,7 +225,7 @@ private fun MainScreen(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (app.prefs.yearBand) YearBand(model, app.store, year, palm)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        TimelineCanvas(model, app.store, app.prefs, wide, palm, spot, Modifier.fillMaxSize().focusRequester(focus).focusable())
+                        TimelineCanvas(model, app.store, app.prefs, wide, palm, spot, Modifier.fillMaxSize().focusRequester(focus).onFocusChanged { keys.onDays = it.isFocused }.focusable())
                         if (layout != WindowLayout.Compact) model.selected?.let { event ->
                             spot.rect?.let { EventPopover(app, event, it) { model.selected = null } }
                         }
@@ -234,6 +234,7 @@ private fun MainScreen(
             }
         }
     }
+    model.summaryDay?.let { DaySummarySheet(app, model, it) }
     if (layout == WindowLayout.Compact) model.selected?.let { event -> EventSheet(app, event) { model.selected = null } }
 }
 
@@ -270,7 +271,7 @@ private fun SpanMenu(title: String, modifier: Modifier, onPick: (ZoomPreset) -> 
 }
 
 @Composable
-private fun Action(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Action(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
     Tip(label) { IconButton(onClick, enabled = enabled) { Icon(icon, label) } }
 }
 

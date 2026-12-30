@@ -120,6 +120,7 @@ fun TimelineCanvas(
                     customActions = buildList {
                         add(CustomAccessibilityAction("Next day") { model.step(1); true })
                         add(CustomAccessibilityAction("Previous day") { model.step(-1); true })
+                        add(CustomAccessibilityAction("Day summary") { model.showSummary(); true })
                         add(CustomAccessibilityAction("Zoom in") { model.zoomBy(0.5); true })
                         add(CustomAccessibilityAction("Zoom out") { model.zoomBy(2.0); true })
                         model.openDay?.let { data.day(it) }?.let { it.allDay + it.timed }?.take(12)?.forEach { e ->
@@ -357,13 +358,14 @@ private const val WHEEL_LINE = 40f
 private const val SCROLL_REST = 300L
 private const val WHEEL_EXIT = 100L
 
-/** A day, and the event of it that was touched. */
-private class Target(val day: Int, val event: CalEvent?)
+/** A day, and the event of it or its summary button that was touched. */
+private class Target(val day: Int, val event: CalEvent?, val summary: Boolean = false)
 
 /** Events count on the open day only; anywhere else, all-day bars too, a touch means the day. */
 private fun target(model: TimelineModel, renderer: TimelineRenderer, x: Float, y: Float, onHeader: Boolean): Target? {
     if (x < 0) return null
     val day = ColumnLayout.columnAt(model.columns(), x.toDouble())?.day ?: return null
+    if (day == model.openDay && renderer.summaryButton?.contains(x, y) == true) return Target(day, null, summary = true)
     val event = if (onHeader || day != model.openDay) null else renderer.hits.lastOrNull { it.contains(x, y) }?.event
     return Target(day, event)
 }
@@ -372,8 +374,10 @@ private fun tap(model: TimelineModel, target: Target?, hovered: Boolean, short: 
     if (target == null) return
     when {
         target.event != null -> model.selected = target.event
-        // The pointer already opened this day and closes it by leaving.
-        hovered || !short -> return
+        target.summary && short -> model.showSummary(target.day)
+        // The pointer already opened this day and closes it by leaving; a press says whose summary to show.
+        hovered && short -> model.summaryFollows(target.day)
+        !short -> return
         target.day == model.openDay -> model.close()
         else -> model.open(target.day)
     }

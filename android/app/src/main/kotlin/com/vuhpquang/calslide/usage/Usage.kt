@@ -30,6 +30,7 @@ enum class Feature(val id: String) {
     Settings("settings"),
     PenHover("pen_hover"),
     Shortcuts("keyboard_shortcuts"),
+    DaySummary("day_summary"),
 }
 
 /** Same id at most once per ten minutes, so sliding all day is still one event per window. */
