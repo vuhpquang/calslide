@@ -20,8 +20,13 @@ data class Column(val day: Int, val x: Double, val width: Double) {
 data class SlideStyle(val sigma: Double, val openWidth: Double, val maxOpenShare: Double) {
     companion object {
         const val COMPACT_BELOW = WindowLayout.MEDIUM_FROM
+        /** The Mac's falloff and limit, for wide windows and the month grid. */
+        const val WIDE_SIGMA = 0.9
+        const val MAX_OPEN_SHARE = 0.6
+
         fun forWidth(width: Double, wide: Boolean = width >= COMPACT_BELOW): SlideStyle =
-            if (wide) SlideStyle(0.9, (width * 0.27).coerceIn(WIDE_OPEN_MIN, 300.0), 0.6) else SlideStyle(0.55, width * 0.56, 0.6)
+            if (wide) SlideStyle(WIDE_SIGMA, (width * 0.27).coerceIn(WIDE_OPEN_MIN, 300.0), MAX_OPEN_SHARE)
+            else SlideStyle(0.55, width * 0.56, MAX_OPEN_SHARE)
 
         /** The Mac's open day, for where the calendars leave less: the other days keep a readable width. */
         private const val WIDE_OPEN_MIN = 250.0
