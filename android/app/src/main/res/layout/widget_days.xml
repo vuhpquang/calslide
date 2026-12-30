@@ -53,7 +53,8 @@
                 android:src="@drawable/widget_later" />
         </LinearLayout>
 
-        <View
+        <!-- Not a View: a launcher may not inflate one (WidgetLayoutTest). -->
+        <FrameLayout
             android:id="@+id/gap"
             android:layout_width="match_parent"
             android:layout_height="10dp" />

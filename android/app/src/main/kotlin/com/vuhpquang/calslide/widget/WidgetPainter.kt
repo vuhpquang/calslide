@@ -161,7 +161,7 @@ class WidgetPainter(
     private fun list(canvas: Canvas, day: Int, all: List<CalEvent>, left: Float, right: Float, top: Float, height: Float, full: Boolean, hiddenBars: Int) {
         val d = density
         val events = if (full || day != today) all else all.filterNot(content::isOver)
-        val h = (if (full) Metrics.AGENDA_ROW else 25f) * textScale * d
+        val h = (if (full) 44f else 25f) * textScale * d
         val step = h + 3 * d
         val finished = if (day == today) events.takeWhile(content::isOver).size else 0
         val shown = WidgetList.shown(

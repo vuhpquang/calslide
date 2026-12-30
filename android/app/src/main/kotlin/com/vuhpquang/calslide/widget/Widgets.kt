@@ -83,8 +83,7 @@ class Widgets(private val app: CalSlideApplication) {
         }
         for (id in ids) {
             if (!app.provider.granted) {
-                manager.updateAppWidget(id, base(looks).apply {
-                    setViewVisibility(R.id.message, View.VISIBLE)
+                manager.updateAppWidget(id, base(looks, null).apply {
                     setOnClickPendingIntent(android.R.id.background, openApp(null))
                 })
                 continue
@@ -129,7 +128,13 @@ class Widgets(private val app: CalSlideApplication) {
         }
     }
 
-    private fun base(looks: List<Palette>) = RemoteViews(app.packageName, R.layout.widget_days).apply {
+    /** The parts [kind] has; null is the message alone. A launcher puts the next views on top of the last ones, so each part is set both ways. */
+    private fun base(looks: List<Palette>, kind: WidgetSize?) = RemoteViews(app.packageName, R.layout.widget_days).apply {
+        fun show(part: Int, shown: Boolean) = setViewVisibility(part, if (shown) View.VISIBLE else View.GONE)
+        show(R.id.head, kind == WidgetSize.Full)
+        show(R.id.gap, kind != WidgetSize.Full)
+        show(R.id.strip, kind != null)
+        show(R.id.message, kind == null)
         val (light, dark) = looks
         setColorStateList(
             android.R.id.background, "setBackgroundTintList",
@@ -139,7 +144,7 @@ class Widgets(private val app: CalSlideApplication) {
         for (id in listOf(R.id.earlier, R.id.today, R.id.later)) setColorInt(id, "setColorFilter", light.secondary, dark.secondary)
     }
 
-    private fun views(id: Int, size: SizeF, kind: WidgetSize, days: WidgetDays, looks: List<Palette>, density: Float, content: WidgetContent): RemoteViews = base(looks).apply {
+    private fun views(id: Int, size: SizeF, kind: WidgetSize, days: WidgetDays, looks: List<Palette>, density: Float, content: WidgetContent): RemoteViews = base(looks, kind).apply {
         val indexer = content.data.indexer
         val locale = app.resources.configuration.locales[0]
         val width = size.width - 2 * PADDING
@@ -149,9 +154,6 @@ class Widgets(private val app: CalSlideApplication) {
             val painter = WidgetPainter(density, app.resources.configuration.fontScale, palette, locale, DateFormat.is24HourFormat(app), content)
             if (kind == WidgetSize.Day) painter.day(width, height) else painter.strip(days, width, height, full = kind == WidgetSize.Full)
         })
-        setViewVisibility(R.id.head, if (kind == WidgetSize.Full) View.VISIBLE else View.GONE)
-        setViewVisibility(R.id.gap, if (kind == WidgetSize.Full) View.GONE else View.VISIBLE)
-        setViewVisibility(R.id.strip, View.VISIBLE)
         setIcon(R.id.picture, "setImageIcon", picture(looks[0]), picture(looks[1]))
         if (kind == WidgetSize.Full) {
             setTextViewText(R.id.title, SpanTitle.make(TimeSpan(days.first.toDouble(), WidgetDays.COUNT.toDouble()), indexer, locale))
