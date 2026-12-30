@@ -402,9 +402,11 @@ tertiary text on it is raised to 4.5:1 where a very light or very dark accent ne
 | Default zoom (compact and wide each remember their own) | 2 weeks | month | month |
 | Slide falloff σ | 0.55 | 0.9 (the Mac's) | 0.9 |
 | Open day | up to 56 % of the width | 27 % of the width, 250 to 300 dp | the same |
-| Toolbar | title ▾ · today, time slots, calendars, settings | ‹ Today › title ▾ · time slots, calendars, settings | calendars, ‹ Today › title ▾ · time slots, − +, settings |
+| Toolbar | title ▾ · today, View, calendars, settings | ‹ Today › title ▾ · Days Hours Month (icons), calendars, settings | calendars, ‹ Today › title ▾ · Days Hours Month (icon and name), − +, settings |
+| Month | even weeks, the open day in a frame under its week | tiles, the Mac's | tiles |
+| Day summary | sheet | sheet | column, 360 dp, on the right; the calendars fold away while it shows |
 | Calendars | sheet | sheet | sidebar, 256 dp; shown from 1000 dp until the user chooses |
-| Event details | sheet | popover | popover |
+| Event details, highlight editor | sheet | popover | popover |
 
 | `Metrics` (dp) | header 56 · hours' column ≥ 40 · all-day row 24 (bar 21, max 3 rows) · row 24 · agenda row 52 · tick 5 · stripe 3 · card inset 1.5, radius 14 · event radius 6 · smallest block 17 |
 |---|---|
@@ -418,6 +420,29 @@ tertiary text on it is raised to 4.5:1 where a very light or very dark accent ne
   light tick marks each new day. The day stays open when the finger lifts.
 - **Today:** background, border and badge, always on; the open card keeps today's background as on the Mac.
 - **Hours' column (time slots):** its own column, events never run under it. The now label drops AM/PM.
+- **View** (canvas https://claude.ai/artifact/JHXBoRWbttNE9x8VwehcUG, picked 2026-12-30, as is everything down to the widget):
+  Days, Hours, Month. On a phone one button wears the icon of the view in use and opens a menu of icon + name, the
+  current one on `accentSoft` with a check. The open day goes along from view to view; in Month the title's menu lists the year's months.
+- **Month grid, phone** (B "Tuần mở"): seven even columns that never move. The open day's cell is the tab of a
+  full-width frame under its week (accent border 1.5, radius 14, at most 56 % of the height): one line of highlights and
+  all-day events, then 44 dp rows that scroll. A closed cell: date 13 sp, bars 4 dp (highlights first, at most 4 rows),
+  ticks. Days of the months around are faded into their ground and open in place.
+- **Month grid, tablet:** the Mac's tiles (§5) on the same data; the open tile says "+N more", it doesn't scroll. Tiles at
+  least 100 dp high write their first all-day event out.
+- **Touch in the grid:** a slide goes on from the open day (`core/GridSlide`): one column = a day, 84 dp up or down = a
+  week; inside the frame up and down scrolls and sideways still changes the day. Two fingers, or a swipe on the weekday
+  names, turn the month, once per swipe. A wheel's notch is a month. A pen or mouse opens tiles as it hovers; on the
+  phone's grid it clicks, because the frame would push the weeks around under it.
+- **Day summary** (A "Dải ngang"): the ribbon button on the open day (it replaces the Mac's double-click), or Space.
+  Numbers, a 24-hour ribbon that writes out what fits (`core/DayRibbon`), all-day events, the events with the free gaps
+  between them. It follows whatever opens another day: a slide, a tap, the keys, its own ‹ ›; a hover doesn't.
+- **Highlighted days** (A): tint 0.10 light, 0.16 dark, less where the quiet text would drop under 4.5:1; the label as a
+  pill above the all-day events, over the days it lasts, and a line in the year band. "Highlight day" is in the summary; a
+  touch on a label edits it. The editor holds label, nine colours, from and to, and the days show the change as it is
+  made. Delete is undone from a snackbar. Settings → General → Highlighted days lists them all.
+- **Widget** (C "Dải mở", `widget/`): 24 dp corners, 10 dp around. By size: five days with the title and ‹ Today ›; the
+  five days alone, today's list starting at what isn't over; under 270 dp wide, today and its next events. Closed days are
+  40 dp (up to 64 on a wide one), the open one takes the rest. When a day is too long, what is over makes room first.
 - **Pen, mouse, trackpad** (0.2.0): what they point at opens, as on the Mac; it closes 0.15 s after they leave, or on
   the hours. A click or a pen's tap opens an event's details, and the slide holds still while those show. The wheel
   zooms around the pointer (over an open day that overflows it scrolls that day); sideways, Shift+wheel and two
@@ -425,7 +450,8 @@ tertiary text on it is raised to 4.5:1 where a very light or very dark accent ne
 - **Palm:** while a pen is in range, and for 0.4 s after, touches on the timeline and the year band do nothing
   (`core/PalmGuard`).
 - **Keyboard:** the Mac's keys (`core/Shortcut`; Android lists them under Meta+/): ← → a page, Shift+← → the day before or
-  after, T, + −, Esc, Ctrl+, , Ctrl+Alt+S calendars, Ctrl+Shift+T time slots, Alt(+Shift)+↑ ↓ hour range.
+  after, Shift+↑ ↓ a week, T, + −, Esc, Space the day's summary, Ctrl+1 2 3 the views, Ctrl+, , Ctrl+Alt+S calendars,
+  Ctrl+Alt+H highlight, Ctrl+Shift+T time slots, Alt(+Shift)+↑ ↓ hour range.
 - **Popover:** 360 dp, beside the event's day and level with the event; under it, else over it, where neither side has room.
 - **Resizing** keeps the open day and the dates; a split screen that shrinks and grows back shows the same days again.
 - **Sheets** for an event and the calendar list; **pages** for Settings and About. Stock Material 3 controls, not restyled.
@@ -440,5 +466,8 @@ stacked and time slots; a slide halfway (`input motionevent`); a busy day; the s
 and third (`dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage <task> 1`). Pen, mouse, trackpad
 and keyboard: `PointerTest`, or virtual devices through `/system/bin/uinput` when pen and palm have to overlap.
 
-**Known gaps:** no tiles, summary or highlights (their logic is in `core/`: `TileLayout`, `DaySummary`, `Highlight`; the
-screens wait for an approved canvas). At month zoom on a phone a closed day is ticks only.
+Month: phone and tablet, a day open in the first and the last week, a month of six weeks. Summary, editor, Highlighted days.
+The widget on the emulator's launcher at 4 × 4, 4 × 2 and 2 × 2.
+
+**Known gaps:** at month zoom on a phone a closed day is ticks only. The widget's picture is redrawn, not animated, and
+follows a new font size only the next time it is drawn.

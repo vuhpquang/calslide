@@ -44,7 +44,9 @@ macOS 26 or later.
 
 The same strip of days, made for a finger: slide to go through the days one by one, or tap the one you want, and it
 stays open to read. Drag the dates to move through time, pinch from a week to a year, tap an event for its
-details. Phones, foldables and tablets, light and dark. It shows every calendar Android syncs and can only read them:
+details. Switch between days, hours and a month grid whose days open where they are; open a day's summary to see what is
+on and what is free; highlight your own days with a label and a color. A home screen widget keeps five days in reach and
+opens the one you touch. Phones, foldables and tablets, light and dark. It shows every calendar Android syncs and can only read them:
 the app never asks for permission to change a calendar.
 
 ![CalSlide on an Android phone, light and dark](docs/images/android.png)

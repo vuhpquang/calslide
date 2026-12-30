@@ -179,7 +179,7 @@ Its own version (`android/VERSION`), tags and design notes (`DESIGN.md` §13); s
 cd android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug     # debug app = com.vuhpquang.calslide.dev, sends no usage data
 scripts/seed-emulator.sh emulator-5556                  # made-up calendars, emulators only (CLEAR=1 removes them)
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # GestureTest (fingers), PointerTest (pen, mouse, keys, resize; needs a tablet AVD). Install both
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # GestureTest (fingers), PointerTest (pen, mouse, keys, resize; needs a tablet AVD), FrameTest (frame times per view). Install both
 adb -s emulator-5556 shell am instrument -w com.vuhpquang.calslide.dev.test/androidx.test.runner.AndroidJUnitRunner
 scripts/release.sh X.Y.Z /abs/notes.md                  # HEAD must be origin/main; tag android-vX.Y.Z, never Latest
 ```
@@ -200,11 +200,26 @@ Then from the hub `scripts/depot-publish.sh calslide-android` (first time with `
   canvas, `accentText` for anything read. `accent` in the preferences holds the Mac's raw form (`teal` …, `system`, `custom:#RRGGBB`).
 - Times are epoch milliseconds; a day is a count of dates from 2001-01-01, so it doesn't depend on the zone. All-day events
   are stored in UTC: always go through `AllDay.localRange`.
+- `timeline/DayModel` is what the two views share (open day, summary, selection, a pointer's hold); `TimelineModel` and
+  `GridModel` move their own geometry, `app.days` is the one on screen and `app.show(view)` hands the open day over.
+  `DayPainter` is the drawing they share with the widget (`WidgetPainter`): change an event's or a highlight's look there.
+- The view is stored as `timeSlots` (as before) plus `monthView`; read and write `Prefs.mainView` only.
+- Highlights live in `Prefs.highlights`; the UI goes through `data/HighlightBook` (draft, undo). The days read
+  `HighlightBook.shown`, so a draft shows before it is saved.
+- Widget (`widget/`): RemoteViews with the days as one picture per appearance and size, under five touch areas. Every
+  setting or data the picture depends on has to end in `app.widgets.refresh()`: the app does it when it leaves the screen, a
+  content-trigger job when a calendar changes, an alarm (non-waking) at the next event's end and at midnight. No
+  `updatePeriodMillis` on purpose. `CalendarStore.peek` reads just its days without the month cache.
+  A launcher inflates only `@RemoteView` classes (no plain `View`; `WidgetLayoutTest`), and puts new views on top of the old
+  ones: set every part's visibility both ways (`Widgets.base`). `widget_preview.png` (light, night) is the picker's picture,
+  cut from an emulator with made-up events.
+  The widget starts the process without a launch: nothing in `Application.onCreate` may count one (`Usage.start` runs from
+  `MainActivity`).
 - The canvas reads its state in the draw phase only; nothing may recompose while a finger slides. The hours'
   column is `TimelineRenderer.gutterDp` (grows with the font size): subtract it before turning an x into a day.
 - Layout goes by the window's width (`core/WindowLayout`), never by the device; under 600 dp is the phone and stays as
   it is: compare phone renders before and after a change.
-- Touch: a slide is relative to the open day (`core/SlideTouch`), a tap is the day drawn at touch-down. Never turn a
+- Touch: a slide is relative to the open day (`core/SlideTouch`; in the month `core/GridSlide`), a tap is the day drawn at touch-down. Never turn a
   sliding finger's x into a day (owner, 2026-12-30). Injected touches need `TOOL_TYPE_FINGER`, or they count as a pen.
 - Android ends a hover (Exit) around every wheel notch and just before a pen touches down. `TimelineCanvas` ignores the
   first and `TimelineModel` waits 0.15 s before closing; don't close a day on a bare Exit.
