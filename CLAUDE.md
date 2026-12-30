@@ -200,6 +200,8 @@ Then from the hub `scripts/depot-publish.sh calslide-android` (first time with `
   column is `TimelineRenderer.gutterDp` (grows with the font size): subtract it before turning an x into a day.
 - Layout goes by the window's width (`core/WindowLayout`), never by the device; under 600 dp is the phone and stays as
   it is: compare phone renders before and after a change.
+- Touch: a slide is relative to the open day (`core/SlideTouch`), a tap is the day drawn at touch-down. Never turn a
+  sliding finger's x into a day (owner, 2026-12-30). Injected touches need `TOOL_TYPE_FINGER`, or they count as a pen.
 - Android ends a hover (Exit) around every wheel notch and just before a pen touches down. `TimelineCanvas` ignores the
   first and `TimelineModel` waits 0.15 s before closing; don't close a day on a bare Exit.
 - Injected input (`uiAutomation`) is one device, so a pen and a palm can't overlap in a test; `/system/bin/uinput` can.

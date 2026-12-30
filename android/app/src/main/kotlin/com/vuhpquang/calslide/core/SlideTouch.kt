@@ -1,37 +1,41 @@
 package com.vuhpquang.calslide.core
 
-import kotlin.math.abs
-
 /**
- * Finger position → focus (fractional day). A mouse can use the absolute mapping (x across the width = days
- * across the span) because hovering starts at the edge; a finger lands anywhere, and the day drawn under it is
- * rarely the absolute one once a day is open. So a slide starts at the day *drawn* under the finger and blends
- * into the absolute mapping over the first [BLEND] dp travelled: no leap at touch-down, and both ends of the span
- * stay reachable.
+ * A finger sliding over the days. What counts is how far it moves, never where it is: a slide starts from [focus],
+ * the day that is already open, and every dp is worth the same part of a day, in both directions and anywhere on
+ * the screen. Touching the screen changes nothing by itself; picking the day under a finger is what a tap is for.
  */
-class SlideTouch(private val startX: Double, private val startFocus: Double) {
-    private var travelled = 0.0
-    private var lastX = startX
+class SlideTouch(private var x: Double, focus: Double) {
+    /** Where the slide has got to, in fractional days. */
+    var focus = focus
+        private set
 
-    fun focus(x: Double, span: TimeSpan, width: Double): Double {
-        travelled += abs(x - lastX)
-        lastX = x
-        val startAbsolute = absolute(startX, span, width)
-        val offset = startFocus - startAbsolute
-        val blend = 1 - (travelled / BLEND).coerceIn(0.0, 1.0)
-        return (absolute(x, span, width) + offset * blend)
-            .coerceIn(span.start, span.end - 1e-6)
+    /** The finger is at [to] now. Returns [span], moved along when the slide goes past its first or last day. */
+    fun move(to: Double, span: TimeSpan, width: Double): TimeSpan {
+        focus += (to - x) / width * span.dayCount
+        x = to
+        return when {
+            focus < span.start -> span.panned(focus - span.start)
+            focus > span.end - INSIDE -> span.panned(focus - (span.end - INSIDE))
+            else -> span
+        }
+    }
+
+    /** The days moved under a finger that rests. */
+    fun shift(days: Double) {
+        focus += days
     }
 
     companion object {
-        const val BLEND = 96.0
+        private const val INSIDE = 1e-6
 
-        fun absolute(x: Double, span: TimeSpan, width: Double): Double =
-            span.start + (x / width).coerceIn(0.0, 1.0) * span.dayCount
+        /** How long a touch may roll under the fingertip and still be a tap, and how far, in touch slops. */
+        private const val ROLL_MS = 150L
+        private const val ROLL_SLOPS = 2
 
-        /** The fractional day drawn at [x]: the inverse of the laid-out columns. */
-        fun drawn(x: Double, columns: List<Column>): Double? =
-            ColumnLayout.columnAt(columns, x)?.let { it.day + ((x - it.x) / it.width).coerceIn(0.0, 0.999) }
+        /** Has a finger that moved [distance], [elapsed] ms after it landed, stopped being a tap? */
+        fun leavesTap(distance: Float, slop: Float, elapsed: Long): Boolean =
+            distance > slop && (elapsed > ROLL_MS || distance > slop * ROLL_SLOPS)
 
         /** Days per second to pan while the finger rests within [zone] dp of an edge; 0 elsewhere. */
         fun edgePan(x: Double, width: Double, dayCount: Double, zone: Double = 28.0): Double {

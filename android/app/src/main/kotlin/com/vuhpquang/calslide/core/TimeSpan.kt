@@ -34,6 +34,15 @@ data class TimeSpan(val start: Double, val dayCount: Double) {
     /** Whole days, so a column never rests cut in half. */
     fun aligned(): TimeSpan = copy(start = Math.round(start).toDouble())
 
+    /** [aligned], and [day] is among the days even when rounding would have left it just outside. */
+    fun restingOn(day: Int): TimeSpan = aligned().let {
+        when {
+            day < it.start -> it.copy(start = day.toDouble())
+            day + 1 > it.end -> it.copy(start = Math.ceil(day + 1 - dayCount))
+            else -> it
+        }
+    }
+
     companion object {
         const val MIN_DAYS = 7.0
         const val MAX_DAYS = 366.0

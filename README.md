@@ -42,7 +42,7 @@ macOS 26 or later.
 
 ## On Android
 
-The same strip of days, made for a finger: slide across it and each day opens under your fingertip, then
+The same strip of days, made for a finger: slide to go through the days one by one, or tap the one you want, and it
 stays open to read. Drag the dates to move through time, pinch from a week to a year, tap an event for its
 details. Phones, foldables and tablets, light and dark. It shows every calendar Android syncs and can only read them:
 the app never asks for permission to change a calendar.

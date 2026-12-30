@@ -13,8 +13,8 @@ Open the phone, see two weeks at once, drag a finger across them and read each d
 |---|---|
 | Source | `CalendarContract` (every calendar Android syncs). `READ_CALENDAR` only. |
 | Timeline | Year band, day headers, all-day bars, one column per day. The open day is an agenda card. |
-| Slide | One finger, sideways, anywhere on the days. The day under the finger opens; it stays open when the finger lifts. |
-| Tap | A day opens it. An event in the open day shows its details. The open card's empty space closes it. |
+| Slide | One finger, sideways, anywhere on the days. Moves on from the open day by the distance slid; the day stays open when the finger lifts. (Changed 2026-12-30, see below.) |
+| Tap | A short touch on a day opens exactly that day. An event in the open day shows its details. The open card's empty space closes it. A longer touch does nothing. |
 | Scroll | Up / down on the open card scrolls a long agenda. |
 | Pan | Drag the day headers (with a fling), two fingers on the days, or keep sliding at the screen edge. |
 | Zoom | Pinch, or the title's menu (1 week, 2 weeks, month, 3 months, year). 7 to 366 days. |
@@ -47,8 +47,11 @@ Not in 0.1.0: month tiles, day summary, highlighted days, widgets, accent choice
 - **Read-only** is enforced by `ReadOnlyTest`: no `WRITE_CALENDAR` in any manifest, no insert / update /
   delete / batch call in any source set, provider access in one file.
 - **Zone changes** rebuild the indexer and refetch; saved days are calendar dates, not indices.
-- **Slide without a jump:** touching a day starts from the day *drawn* there and blends into the absolute
-  finger-to-day mapping over the first 96 dp, so the open day never leaps and both ends stay reachable.
+- **A slide counts distance, not position** (owner, 2026-12-30): a slide starts from the open day and every dp is worth
+  the same part of a day. Until 0.2.0 it started from the day *drawn* under the finger and blended into the absolute
+  finger-to-day mapping over 96 dp, so touching already changed the day, and over the wide open card the speed depended
+  on where the finger was. Picking the day under a finger is now only the tap's job; the tap reads the day at
+  touch-down and forgives a small roll of the fingertip (`SlideTouch.leavesTap`).
 
 ### Slide weighting on a narrow screen
 

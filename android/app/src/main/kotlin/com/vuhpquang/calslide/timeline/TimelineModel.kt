@@ -343,14 +343,16 @@ class TimelineModel(
 
     // MARK: the slide
 
+    /** A finger at [x] dp starts to slide: from the open day, wherever the finger is, or from the day under it when none is open. */
     fun beginSlide(x: Double) {
-        val at = SlideTouch.drawn(x, columns()) ?: return
+        val under = ColumnLayout.columnAt(columns(), x)?.day ?: return
+        val from = openDay?.takeIf { it in span.visibleDays } ?: under
         halt()
         dropPointer()
-        touch = SlideTouch(x, at)
+        touch = SlideTouch(x, from + 0.5)
         touchX = x
         edgeArmed = SlideTouch.edgePan(x, width, span.dayCount) == 0.0
-        if (openness.value == 0.0) focus.snap(at)
+        if (openness.value == 0.0) focus.snap(from + 0.5)
         openness.target = 1.0
         slide(x)
     }
@@ -359,7 +361,12 @@ class TimelineModel(
         val t = touch ?: return
         touchX = x
         if (!edgeArmed && SlideTouch.edgePan(x, width, span.dayCount) == 0.0) edgeArmed = true
-        aim(t.focus(x, span, width))
+        val next = t.move(x, span, width)
+        if (next != span) {
+            focus.shift(next.start - span.start)
+            place(next)
+        }
+        aim(t.focus)
         kick()
     }
 
@@ -377,7 +384,8 @@ class TimelineModel(
         used(Feature.DayOpened)
         touch = null
         openDay?.let { focus.target = it + 0.5 }
-        if (span.start != Math.round(span.start).toDouble()) moveTo(span.aligned())
+        val rest = openDay?.let(span::restingOn) ?: span.aligned()
+        if (rest != span) moveTo(rest)
         kick()
         save()
     }
@@ -541,7 +549,8 @@ class TimelineModel(
             if (edge != 0.0) {
                 place(span.panned(edge))
                 focus.shift(edge)
-                aim(t.focus(touchX, span, width))
+                t.shift(edge)
+                aim(t.focus)
             }
         }
         if (reduceMotion) {

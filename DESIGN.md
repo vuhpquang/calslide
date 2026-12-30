@@ -403,9 +403,11 @@ light, `#3CC4B4` dark); no accent choice and no Material You, so events keep the
 
 - **Type:** Roboto through the theme, canvas text in sp (11 to 13, dates 20). Everything that holds text grows with the
   font size; checked at 1.5.
-- **Touch:** sideways on the days slides; the dates (or two fingers) pan; pinch zooms; up and down scrolls the open
-  day; a tap opens a day, an event's details, or closes the open day from its empty space. A light tick marks each
-  new day. The day stays open when the finger lifts, because a finger covers what it points at.
+- **Touch:** only a slide moves through the days: it goes on from the open day, by how far the finger moves and never by
+  where it is (one screen width = the days in view), and past the last day the range comes along. A short touch opens
+  exactly the day it landed on; on the open day it opens an event's details, or closes the day from its empty space. A
+  finger that rests changes nothing. The dates (or two fingers) pan; pinch zooms; up and down scrolls the open day. A
+  light tick marks each new day. The day stays open when the finger lifts.
 - **Today:** background, border and badge, always on; the open card keeps today's background as on the Mac.
 - **Hours' column (time slots):** its own column, events never run under it. The now label drops AM/PM.
 - **Pen, mouse, trackpad** (0.2.0): what they point at opens, as on the Mac; it closes 0.15 s after they leave, or on

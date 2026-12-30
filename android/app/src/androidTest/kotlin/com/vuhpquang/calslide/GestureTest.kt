@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
 import androidx.test.platform.app.InstrumentationRegistry
+import com.vuhpquang.calslide.core.ColumnLayout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -110,5 +111,99 @@ class GestureTest {
         val first = onMain { model.openDay!! }
         drag(listOf(0.7f), listOf(0.3f))
         assertTrue("sliding back opens an earlier day", onMain { model.openDay!! } < first)
+    }
+
+    /** One finger down at [x] (a share of the width) for [ms], rolling [roll] dp to the right meanwhile. */
+    private fun touch(x: Float, ms: Long = 60, roll: Float = 0f) {
+        val at = x * width
+        val by = roll * inst.targetContext.resources.displayMetrics.density
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, px: Float, time: Long) {
+            // Without a tool type Android calls it unknown, and only a finger is a finger to the timeline.
+            val props = arrayOf(PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
+            val coords = arrayOf(PointerCoords().apply { this.x = px; y = 0.6f * height; pressure = 1f; size = 1f })
+            val e = MotionEvent.obtain(down, time, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            assertTrue(inst.uiAutomation.injectInputEvent(e, true))
+            e.recycle()
+        }
+        // The events carry the times a finger would have; a loaded emulator delivers them later.
+        send(MotionEvent.ACTION_DOWN, at, down)
+        send(MotionEvent.ACTION_MOVE, at + by / 2, down + ms / 2)
+        send(MotionEvent.ACTION_MOVE, at + by, down + ms - 5)
+        send(MotionEvent.ACTION_UP, at + by, down + ms)
+    }
+
+    private fun settle() = SystemClock.sleep(1500)
+
+    private fun dayAt(x: Float) = onMain { ColumnLayout.columnAt(model.columns(), x * model.columns().last().right)!!.day }
+
+    private fun openInTheMiddle(days: Double): Int {
+        show(days)
+        val day = onMain { (model.span.start + model.span.dayCount / 2).toInt().also(model::open) }
+        settle()
+        return day
+    }
+
+    @Test fun aShortTouchOpensExactlyTheDayUnderIt() {
+        for (x in listOf(0.05f, 0.15f, 0.9f, 0.97f)) {
+            openInTheMiddle(14.0)
+            val under = dayAt(x)
+            touch(x)
+            settle()
+            assertEquals("at $x", under, onMain { model.openDay })
+        }
+    }
+
+    @Test fun aShortTouchThatRollsIsStillATap() {
+        openInTheMiddle(14.0)
+        val under = dayAt(0.1f)
+        touch(0.1f, ms = 90, roll = 13f)
+        settle()
+        assertEquals(under, onMain { model.openDay })
+    }
+
+    /** The second finger lands while the first tap's day is still opening and pushing the others aside. */
+    @Test fun aSecondQuickTapPicksTheDayItLandedOn() {
+        openInTheMiddle(14.0)
+        touch(0.1f)
+        SystemClock.sleep(60)
+        val under = dayAt(0.9f)
+        touch(0.9f)
+        settle()
+        assertEquals(under.toDouble(), onMain { model.openDay!! }.toDouble(), 1.0)
+    }
+
+    @Test fun aFingerThatRestsChangesNothing() {
+        val day = openInTheMiddle(14.0)
+        touch(0.1f, ms = 900)
+        settle()
+        assertEquals(day, onMain { model.openDay })
+    }
+
+    /** Only the distance counts: two days' worth of it, from either side of the screen and over the open day itself. */
+    @Test fun aSlideMovesOnFromTheOpenDayWhereverItStarts() {
+        val perDay = 1f / 14
+        for (from in listOf(0.2f, 0.5f, 0.7f)) {
+            val day = openInTheMiddle(14.0)
+            drag(listOf(from), listOf(from + 2.3f * perDay))
+            assertEquals("later, from $from", day + 2, onMain { model.openDay })
+        }
+        val day = openInTheMiddle(14.0)
+        drag(listOf(0.8f), listOf(0.8f - 2.3f * perDay))
+        assertEquals("earlier", day - 2, onMain { model.openDay })
+    }
+
+    @Test fun aSlidePastTheLastDayTakesTheRangeAlong() {
+        show(14.0)
+        val before = onMain { model.span }
+        val last = before.visibleDays.last
+        onMain { model.open(last) }
+        settle()
+        drag(listOf(0.3f), listOf(0.3f + 3.3f / 14))
+        val open = onMain { model.openDay!! }
+        val after = onMain { model.span }
+        assertEquals(last + 3, open)
+        assertTrue("the open day is in view", open in after.visibleDays)
+        assertEquals("whole days", Math.rint(after.start), after.start, 1e-6)
     }
 }

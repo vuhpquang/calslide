@@ -45,7 +45,7 @@ another app's data.
 - **Android** (`android/`, first version 0.1.0; spec `docs/superpowers/specs/2026-12-29-calslide-android-design.md`).
   Not there yet, compared with the Mac: month tiles, day summary, highlighted days, accent colour choice, today's
   look as options. Worth asking for: a home screen widget, a side agenda on tablets.
-  To try by hand on a real phone: the slide's feel and haptics, a pinch, Open in Calendar on a synced event, an
+  To try by hand on a real phone: the slide's feel and haptics (since 2026-12-30 it goes on from the open day), a pinch, Open in Calendar on a synced event, an
   update installed from inside the app.
   0.2.0 added tablets, S Pen, mouse, trackpad and keyboard. To try on the Galaxy Tab: hovering the S Pen with the hand
   resting on the screen, how smooth a month of time slots is at 90 Hz (only measured on an emulator), DeX windows.

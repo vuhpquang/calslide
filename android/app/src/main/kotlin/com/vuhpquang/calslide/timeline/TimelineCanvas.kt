@@ -45,8 +45,11 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import com.vuhpquang.calslide.core.CalEvent
+import com.vuhpquang.calslide.core.ColumnLayout
 import com.vuhpquang.calslide.core.EventLayout
 import com.vuhpquang.calslide.core.PalmGuard
+import com.vuhpquang.calslide.core.SlideTouch
 import com.vuhpquang.calslide.core.Spring
 import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.data.CalendarStore
@@ -139,13 +142,17 @@ fun TimelineCanvas(
                         val startX = down.position.x / d - gutter
                         val startY = down.position.y / d
                         val onHeader = startY < renderer.headerDp
+                        // What the finger came down on: by the time it lifts, a day that was still opening has moved the others.
+                        val target = target(model, renderer, startX, startY, onHeader)
                         val slop = viewConfiguration.touchSlop
                         val velocity = VelocityTracker()
                         velocity.addPosition(down.uptimeMillis, down.position)
                         var drag = Drag.None
                         var last = down
+                        var lifted = down.uptimeMillis
                         while (true) {
                             val event = awaitPointerEvent()
+                            lifted = event.changes.first().uptimeMillis
                             // The palm beside a pen is no second finger, and a palm that came first stops counting.
                             val pressed = event.changes.filter { it.pressed && (it.type != PointerType.Touch) == precise }
                             if (pressed.isEmpty()) break
@@ -173,7 +180,9 @@ fun TimelineCanvas(
                                 Drag.None -> {
                                     val dx = change.position.x - down.position.x
                                     val dy = change.position.y - down.position.y
-                                    if (abs(dx) > slop && abs(dx) >= abs(dy) * 0.8f) {
+                                    fun leavesTap(by: Float) =
+                                        if (precise) abs(by) > slop else SlideTouch.leavesTap(abs(by), slop, change.uptimeMillis - down.uptimeMillis)
+                                    if (leavesTap(dx) && abs(dx) >= abs(dy) * 0.8f) {
                                         if (onHeader) {
                                             drag = Drag.Pan
                                             model.beginMove()
@@ -182,11 +191,10 @@ fun TimelineCanvas(
                                             model.hover((change.position.x / d - gutter).toDouble())
                                         } else {
                                             drag = Drag.Slide
-                                            model.beginSlide(startX.toDouble())
-                                            model.slide((change.position.x / d - gutter).toDouble())
+                                            model.beginSlide((change.position.x / d - gutter).toDouble())
                                         }
                                         change.consume()
-                                    } else if (abs(dy) > slop) {
+                                    } else if (leavesTap(dy)) {
                                         drag = if (!onHeader && model.maxScroll > 0) Drag.Scroll else Drag.Ignore
                                     }
                                 }
@@ -231,7 +239,8 @@ fun TimelineCanvas(
                                     }
                                 }
                             }
-                            Drag.None -> tap(model, renderer, startX, startY, onHeader, hovered)
+                            // A finger that rested on the glass picks nothing: only a short touch chooses a day.
+                            Drag.None -> tap(model, target, hovered, short = precise || lifted - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
                             Drag.Follow, Drag.Ignore -> {}
                         }
                         if (precise) model.pointerUp(hovered)
@@ -330,7 +339,7 @@ private suspend fun PointerInputScope.pointer(model: TimelineModel, renderer: Ti
 /** Over an open day with more events than fit, scrolling up and down reads on instead of zooming. */
 private fun scrollsAgenda(model: TimelineModel, x: Double, y: Float, renderer: TimelineRenderer, dy: Float): Boolean {
     if (model.maxScroll <= 0 || y < renderer.headerDp) return false
-    if (com.vuhpquang.calslide.core.ColumnLayout.columnAt(model.columns(), x)?.day != model.openDay) return false
+    if (ColumnLayout.columnAt(model.columns(), x)?.day != model.openDay) return false
     model.scrollBy(-dy)
     return true
 }
@@ -348,16 +357,25 @@ private const val WHEEL_LINE = 40f
 private const val SCROLL_REST = 300L
 private const val WHEEL_EXIT = 100L
 
-private fun tap(model: TimelineModel, renderer: TimelineRenderer, x: Float, y: Float, onHeader: Boolean, hovered: Boolean) {
-    if (x < 0) return
-    val day = com.vuhpquang.calslide.core.ColumnLayout.columnAt(model.columns(), x.toDouble())?.day ?: return
-    val hit = if (onHeader) null else renderer.hits.lastOrNull { it.contains(x, y) }
+/** A day, and the event of it that was touched. */
+private class Target(val day: Int, val event: CalEvent?)
+
+/** Events count on the open day only; anywhere else, all-day bars too, a touch means the day. */
+private fun target(model: TimelineModel, renderer: TimelineRenderer, x: Float, y: Float, onHeader: Boolean): Target? {
+    if (x < 0) return null
+    val day = ColumnLayout.columnAt(model.columns(), x.toDouble())?.day ?: return null
+    val event = if (onHeader || day != model.openDay) null else renderer.hits.lastOrNull { it.contains(x, y) }?.event
+    return Target(day, event)
+}
+
+private fun tap(model: TimelineModel, target: Target?, hovered: Boolean, short: Boolean) {
+    if (target == null) return
     when {
-        hit != null -> model.selected = hit.event
+        target.event != null -> model.selected = target.event
         // The pointer already opened this day and closes it by leaving.
-        hovered -> {}
-        day == model.openDay -> model.close()
-        else -> model.open(day)
+        hovered || !short -> return
+        target.day == model.openDay -> model.close()
+        else -> model.open(target.day)
     }
     model.save()
 }
