@@ -86,12 +86,23 @@ fun EventSheet(app: CalSlideApplication, event: CalEvent, onDismiss: () -> Unit)
     }
 }
 
+/** An event's details beside its day and level with it. */
+@Composable
+fun EventPopover(app: CalSlideApplication, event: CalEvent, spot: Rect, onDismiss: () -> Unit) = Popover(spot, event.title, onDismiss) {
+    Box {
+        Box(Modifier.verticalScroll(rememberScrollState())) {
+            EventDetails(app, event, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp), titleEnd = 32.dp)
+        }
+        IconButton(onDismiss, Modifier.align(Alignment.TopEnd).padding(4.dp)) { Icon(Icons.Outlined.Close, "Close") }
+    }
+}
+
 /**
- * The Mac's popover: an event's details beside its day and level with it, or under it (else over it) where
- * neither side has room, so the event stays in sight. [spot] is in dp from the top left of whatever this is placed in.
+ * The Mac's popover: beside [spot] and level with it, or under it (else over it) where neither side has room, so
+ * what it is about stays in sight. [spot] is in dp from the top left of whatever this is placed in.
  */
 @Composable
-fun EventPopover(app: CalSlideApplication, event: CalEvent, spot: Rect, onDismiss: () -> Unit) {
+internal fun Popover(spot: Rect, title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val insets = WindowInsets.safeDrawing
     val position = remember(spot, density, insets) {
@@ -120,17 +131,11 @@ fun EventPopover(app: CalSlideApplication, event: CalEvent, spot: Rect, onDismis
     }
     Popup(position, onDismiss, PopupProperties(focusable = true)) {
         Surface(
-            Modifier.width(360.dp).heightIn(max = 560.dp).semantics { paneTitle = event.title },
+            Modifier.width(360.dp).heightIn(max = 560.dp).semantics { paneTitle = title },
             shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Box {
-                Box(Modifier.verticalScroll(rememberScrollState())) {
-                    EventDetails(app, event, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp), titleEnd = 32.dp)
-                }
-                IconButton(onDismiss, Modifier.align(Alignment.TopEnd).padding(4.dp)) { Icon(Icons.Outlined.Close, "Close") }
-            }
-        }
+            content = content,
+        )
     }
 }
 

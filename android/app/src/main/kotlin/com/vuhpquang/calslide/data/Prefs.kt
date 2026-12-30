@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vuhpquang.calslide.core.AccentChoice
+import com.vuhpquang.calslide.core.Highlight
+import com.vuhpquang.calslide.core.Highlights
 import com.vuhpquang.calslide.core.HourRange
 import com.vuhpquang.calslide.core.WorkingTime
 import java.time.DayOfWeek
@@ -37,6 +39,11 @@ class Prefs(context: Context) {
     var shadeOffHours by flag("shadeOffHours", true)
     var autoCheck by flag("updates.autoCheck", true)
     var shareUsage by flag("shareUsage", true)
+
+    /** Days the owner marked, in the Mac's own JSON. Oldest first: the last one made gives the tint. */
+    var highlights: List<Highlight> by Stored(store.getString("highlights", null)?.let(Highlights::decode).orEmpty()) {
+        putString("highlights", Highlights.encode(it))
+    }
 
     private var sidebarState by mutableStateOf(if (store.contains("sidebar")) store.getBoolean("sidebar", false) else null)
     /** Calendars beside the timeline: what the owner picked, null until they do. */

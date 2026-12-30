@@ -29,17 +29,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vuhpquang.calslide.core.HighlightColor
+import com.vuhpquang.calslide.core.HighlightIndex
 import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.data.CalendarStore
+import com.vuhpquang.calslide.data.HighlightBook
 import com.vuhpquang.calslide.ui.theme.LocalPalette
 import com.vuhpquang.calslide.ui.theme.Palette
 import java.time.LocalDate
 import kotlin.math.floor
 import kotlin.math.min
 
-/** One bar per day of the year in view: how busy it is, all-day marks, and an outline of the visible days. */
+/** One bar per day of the year in view: how busy it is, all-day marks, highlights, and an outline of the visible days. */
 @Composable
-fun YearBand(model: TimelineModel, store: CalendarStore, year: Int, palm: PalmGuard, modifier: Modifier = Modifier) {
+fun YearBand(model: DayModel, store: CalendarStore, highlights: HighlightBook, year: Int, palm: PalmGuard, modifier: Modifier = Modifier) {
     val data by store.data.collectAsState()
     val palette = LocalPalette.current
     val measurer = rememberTextMeasurer()
@@ -83,7 +86,22 @@ fun YearBand(model: TimelineModel, store: CalendarStore, year: Int, palm: PalmGu
                     val mark = data.day(jan1 + i)?.allDay?.firstOrNull()?.color
                     Bar(i * step, barBottom - busy * barMax, Color(Palette.mix(palette.accent, palette.canvas, 0.35f + 0.4f * busy)), mark?.let(::Color))
                 }
+                // One stretch per run of days with the same tint.
+                class Stretch(val from: Float, var to: Float, val color: HighlightColor)
+                val marks = HighlightIndex(highlights.shown, data.indexer)
+                val stretches = ArrayList<Stretch>()
+                for (i in 0 until length) {
+                    val color = marks.tint(jan1 + i) ?: continue
+                    val before = stretches.lastOrNull()
+                    if (before?.color == color && before.to == i * step) before.to = (i + 1) * step
+                    else stretches.add(Stretch(i * step, (i + 1) * step, color))
+                }
                 onDrawBehind {
+                    for (m in stretches) {
+                        val color = palette.highlight(m.color)
+                        drawRect(Color(Palette.mix(color, palette.canvas, if (palette.dark) 0.3f else 0.2f)), Offset(m.from, 17.dp.toPx()), Size(m.to - m.from, 30.dp.toPx()))
+                        drawRect(Color(color), Offset(m.from, 17.dp.toPx()), Size(m.to - m.from, 2.dp.toPx()))
+                    }
                     for ((x, text) in labels) {
                         if (x > 0) drawLine(Color(palette.line), Offset(x, 0f), Offset(x, size.height), 1f)
                         if (text.size.width < 31 * step) drawText(text, topLeft = Offset(x + 3.dp.toPx(), 2.dp.toPx()))
@@ -103,10 +121,9 @@ fun YearBand(model: TimelineModel, store: CalendarStore, year: Int, palm: PalmGu
             val x = (today + 0.5f) * step
             drawLine(accent, Offset(x, 17.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 1.5.dp.toPx())
         }
-        val span = model.span
         val pad = 1.dp.toPx()
-        val left = ((span.start - jan1) * step).toFloat().coerceIn(pad, size.width - pad)
-        val right = ((span.end - jan1) * step).toFloat().coerceIn(pad, size.width - pad)
+        val left = ((model.from - jan1) * step).toFloat().coerceIn(pad, size.width - pad)
+        val right = ((model.until - jan1) * step).toFloat().coerceIn(pad, size.width - pad)
         if (right - left > 1) {
             // Never thinner than a finger can see, at any zoom.
             val w = (right - left).coerceAtLeast(10.dp.toPx())

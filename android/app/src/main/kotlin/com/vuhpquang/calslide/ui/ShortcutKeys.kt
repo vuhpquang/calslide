@@ -47,6 +47,7 @@ fun perform(key: Shortcut, app: CalSlideApplication): Boolean {
         Shortcut.ZoomOut -> model.zoomBy(1 / KEY_ZOOM)
         Shortcut.TimeSlots -> { prefs.timeSlots = !prefs.timeSlots; app.usage.opened(Feature.TimeSlots) }
         Shortcut.DaySummary -> if (model.summaryDay == null) model.showSummary() else model.closeSummary()
+        Shortcut.Highlight -> app.highlights.create(model.indexer.date(model.openDay ?: model.todayIndex))
         Shortcut.EarlierStart -> return hours(prefs.hours.withStart(prefs.hours.start - 1))
         Shortcut.LaterStart -> return hours(prefs.hours.withStart(prefs.hours.start + 1))
         Shortcut.EarlierEnd -> return hours(prefs.hours.withEnd(prefs.hours.end - 1))

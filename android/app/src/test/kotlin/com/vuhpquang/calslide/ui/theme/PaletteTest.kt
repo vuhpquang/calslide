@@ -3,6 +3,7 @@ package com.vuhpquang.calslide.ui.theme
 import com.vuhpquang.calslide.core.AccentChoice
 import com.vuhpquang.calslide.core.AccentPreset
 import com.vuhpquang.calslide.core.Contrast
+import com.vuhpquang.calslide.core.HighlightColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +50,19 @@ class PaletteTest {
         for (s in surfaces) for ((role, text) in listOf("text" to p.text, "secondary" to p.secondary, "tertiary" to p.tertiary)) atLeast(4.5, "$name $role", text, s)
         atLeast(4.5, "$name selected", p.text, p.accentSoft)
         atLeast(3.0, "$name selected icon", p.accentText, p.accentSoft)
+    }
+
+    /** A highlighted day keeps its ground (a day off, today, the open card) under the tint: everything on it still reads. */
+    @Test fun textReadsOnHighlightedDays() = each { name, p ->
+        for (c in HighlightColor.entries) {
+            val grounds = listOf(p.canvas, p.card, p.off, p.todayWash, p.todayCard, Palette.mix(p.off, p.todayWash, 0.5f), Palette.mix(p.off, p.todayCard, 0.5f))
+            for (g in grounds.map { p.tint(c, it) }) {
+                atLeast(4.5, "$name $c text", p.text, g)
+                atLeast(4.5, "$name $c secondary", p.secondary, g)
+            }
+            atLeast(4.5, "$name $c label", p.text, p.pill(c))
+            atLeast(3.0, "$name $c dot", p.highlight(c), p.canvas)
+        }
     }
 
     /** Whatever the owner picks: every hue, pale to vivid, dark to bright. */

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -82,7 +83,7 @@ import java.util.Calendar
 
 /** Settings: the app's own sections first, then Updates, then About (hub rule `app-shell.md`). */
 @Composable
-fun SettingsScreen(app: CalSlideApplication, onAbout: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(app: CalSlideApplication, onHighlights: () -> Unit, onAbout: () -> Unit, onBack: () -> Unit) {
     val prefs = app.prefs
     Page("Settings", onBack) {
         Section("General") {
@@ -90,6 +91,7 @@ fun SettingsScreen(app: CalSlideApplication, onAbout: () -> Unit, onBack: () -> 
             AccentRow(prefs)
             Pick("On launch", LaunchView.entries, prefs.launchView, { it.label }) { prefs.launchView = it }
             Toggle("Year overview", prefs.yearBand) { prefs.yearBand = it }
+            Link("Highlighted days", "${app.highlights.all.size}", onHighlights)
             HoursPick("Time slots from", prefs.hours.startOptions, prefs.hours.start) { prefs.hours = prefs.hours.withStart(it) }
             HoursPick("Time slots to", prefs.hours.endOptions, prefs.hours.end) { prefs.hours = prefs.hours.withEnd(it) }
         }
@@ -103,13 +105,7 @@ fun SettingsScreen(app: CalSlideApplication, onAbout: () -> Unit, onBack: () -> 
         }
         Section("Updates") { Updates(app) }
         Section("About") {
-            Row(
-                Modifier.fillMaxWidth().clickable(onClick = onAbout).heightIn(min = 56.dp).padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("About CalSlide", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Link("About CalSlide", onClick = onAbout)
         }
     }
 }
@@ -119,12 +115,13 @@ fun AboutScreen(app: CalSlideApplication, onBack: () -> Unit) = Page("About", on
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -155,6 +152,19 @@ private fun Line(label: String, control: @Composable () -> Unit) {
     ) {
         Text(label, Modifier.padding(end = 16.dp), style = MaterialTheme.typography.bodyLarge)
         control()
+    }
+}
+
+/** Opens a page of its own; [value] is what is on it. */
+@Composable
+private fun Link(label: String, value: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (value != null) Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

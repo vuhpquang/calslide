@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,10 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,7 +96,8 @@ import com.vuhpquang.calslide.CalSlideApplication
 import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.core.Shortcut
 import com.vuhpquang.calslide.core.WindowLayout
-import com.vuhpquang.calslide.timeline.EventSpot
+import com.vuhpquang.calslide.data.HighlightBook
+import com.vuhpquang.calslide.timeline.Spots
 import com.vuhpquang.calslide.timeline.TimelineCanvas
 import com.vuhpquang.calslide.timeline.YearBand
 import com.vuhpquang.calslide.timeline.ZoomPreset
@@ -102,6 +108,7 @@ import kotlin.math.floor
 fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, onAccessChanged: () -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    var highlights by rememberSaveable { mutableStateOf(false) }
     var calendars by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
@@ -114,8 +121,9 @@ fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, 
         keys.handler = handler@{ key ->
             when {
                 key == Shortcut.Close && about -> about = false
+                key == Shortcut.Close && highlights -> highlights = false
                 key == Shortcut.Close && settings -> settings = false
-                settings || about -> return@handler false
+                settings || about || highlights -> return@handler false
                 key == Shortcut.Settings -> { settings = true; app.usage.opened(Feature.Settings) }
                 !granted -> return@handler false
                 key == Shortcut.Calendars -> toggleCalendars()
@@ -135,9 +143,12 @@ fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, 
         }
         if (calendars && layout != WindowLayout.Expanded) CalendarsSheet(app) { calendars = false }
         Pushed(settings, onBack = { settings = false }) {
-            SettingsScreen(app, onAbout = { about = true }, onBack = { settings = false })
+            SettingsScreen(app, onHighlights = { highlights = true }, onAbout = { about = true }, onBack = { settings = false })
         }
+        Pushed(highlights, onBack = { highlights = false }) { HighlightsScreen(app, onBack = { highlights = false }) }
         Pushed(about, onBack = { about = false }) { AboutScreen(app, onBack = { about = false }) }
+        if (settings || layout == WindowLayout.Compact) app.highlights.draft?.let { HighlightSheet(app.highlights, it) }
+        DeletedHighlight(app.highlights)
         val news by app.updater.whatsNew.collectAsState()
         news?.let { n ->
             AlertDialog(
@@ -148,6 +159,20 @@ fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, 
             )
         }
     }
+}
+
+/** Says what was deleted, and takes it back. */
+@Composable
+private fun DeletedHighlight(book: HighlightBook) {
+    val host = remember { SnackbarHostState() }
+    val deleted = book.deleted
+    LaunchedEffect(deleted) {
+        if (deleted == null) return@LaunchedEffect
+        val label = deleted.highlight.label
+        val result = host.showSnackbar(if (label.isEmpty()) "Highlight deleted" else "“$label” deleted", "Undo", duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) book.undoDelete() else book.forgetDeleted()
+    }
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.BottomCenter) { SnackbarHost(host) }
 }
 
 /** A screen over the one below, following the back gesture. */
@@ -178,7 +203,7 @@ private fun MainScreen(
     val locale = LocalConfiguration.current.locales[0]
     val empty = granted && ready && data.calendars.isEmpty()
     val palm = remember { PalmGuard() }
-    val spot = remember { EventSpot() }
+    val spots = remember { Spots() }
     // The timeline has the focus until Tab takes it to a button, or the first key press would light one up.
     val focus = remember { FocusRequester() }
     LaunchedEffect(granted, empty, covered) { if (granted && !empty && !covered) focus.requestFocus() }
@@ -223,11 +248,15 @@ private fun MainScreen(
             else -> Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (sidebar) CalendarsSidebar(app)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    if (app.prefs.yearBand) YearBand(model, app.store, year, palm)
+                    if (app.prefs.yearBand) YearBand(model, app.store, app.highlights, year, palm)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        TimelineCanvas(model, app.store, app.prefs, wide, palm, spot, Modifier.fillMaxSize().focusRequester(focus).onFocusChanged { keys.onDays = it.isFocused }.focusable())
-                        if (layout != WindowLayout.Compact) model.selected?.let { event ->
-                            spot.rect?.let { EventPopover(app, event, it) { model.selected = null } }
+                        TimelineCanvas(
+                            model, app.store, app.prefs, app.highlights, wide, palm, spots,
+                            Modifier.fillMaxSize().focusRequester(focus).onFocusChanged { keys.onDays = it.isFocused }.focusable(),
+                        )
+                        if (layout != WindowLayout.Compact) {
+                            model.selected?.let { event -> spots.event?.let { EventPopover(app, event, it) { model.selected = null } } }
+                            if (!covered) app.highlights.draft?.let { draft -> spots.highlight?.let { HighlightPopover(app.highlights, draft, it) } }
                         }
                     }
                 }

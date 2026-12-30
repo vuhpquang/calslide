@@ -3,28 +3,21 @@ package com.vuhpquang.calslide.timeline
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
-import android.graphics.Typeface
-import android.text.TextPaint
-import android.text.TextUtils
-import androidx.core.graphics.PathParser
 import com.vuhpquang.calslide.core.AllDayBar
 import com.vuhpquang.calslide.core.CalEvent
 import com.vuhpquang.calslide.core.Column
 import com.vuhpquang.calslide.core.EventLayout
+import com.vuhpquang.calslide.core.HighlightIndex
 import com.vuhpquang.calslide.core.HourRange
 import com.vuhpquang.calslide.core.SlideStyle
 import com.vuhpquang.calslide.core.TimeSpan
 import com.vuhpquang.calslide.core.TimedFrame
 import com.vuhpquang.calslide.core.WorkingTime
 import com.vuhpquang.calslide.data.CalendarData
-import com.vuhpquang.calslide.ui.AppIcons
 import com.vuhpquang.calslide.ui.theme.Palette
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -51,6 +44,7 @@ object Metrics {
 /** Everything one frame depends on. */
 class FrameState(
     val data: CalendarData,
+    val highlights: HighlightIndex,
     val columns: List<Column>,
     val span: TimeSpan,
     val openDay: Int?,
@@ -67,57 +61,13 @@ class FrameState(
     val bottomInset: Float,
 )
 
-/** An event as it was last drawn, in dp, for taps. */
-class HitRegion(val event: CalEvent, val left: Float, val top: Float, val right: Float, val bottom: Float) {
-    fun contains(x: Float, y: Float) = x in left..right && y in top..bottom
-}
-
 /**
  * Draws the strip in one pass with the platform canvas: header, all-day bars and events from the same columns,
  * so they can't drift apart. Strings and truncations are cached; a slide only moves rectangles.
  */
-class TimelineRenderer(
-    private val density: Float,
-    fontScale: Float,
-    private val palette: Palette,
-    private val locale: Locale,
-    is24Hour: Boolean,
-) {
-    private val sp = density * fontScale
-    private val medium = Typeface.create(Typeface.DEFAULT, 600, false)
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val clip = Path()
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-
-    private fun paint(size: Float, color: Int, bold: Boolean = false, tabular: Boolean = false) =
-        TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            textSize = size * sp
-            this.color = color
-            if (bold) typeface = medium
-            if (tabular) fontFeatureSettings = "tnum"
-        }
-
-    private val weekday = paint(12f, palette.secondary)
-    private val date = paint(20f, palette.text, bold = true)
-    private val dateSmall = paint(13f, palette.text, bold = true, tabular = true)
-    private val dateTight = paint(11f, palette.text, bold = true, tabular = true)
-    private val sparse = paint(11f, palette.secondary, tabular = true)
-    private val title = paint(13f, palette.text, bold = true)
-    private val small = paint(12f, palette.secondary, tabular = true)
-    private val hour = paint(11f, palette.tertiary, tabular = true)
-    private val bar = paint(12f, palette.text, bold = true)
-
-    private val timeFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale)
-    private val hourFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h a", locale)
-    /** The now label drops AM/PM: the hours above and below it say which. */
-    private val nowFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm", locale)
-    private val timeWidth = small.measureText(if (is24Hour) "00:00" else "00:00 AM")
-
-    /** Sizes that hold text grow with the user's font size; the rest stay put. */
-    private val textScale = max(1f, fontScale)
+class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, locale: Locale, is24Hour: Boolean) :
+    DayPainter(density, fontScale, palette, locale, is24Hour) {
     val headerDp = Metrics.HEADER * (1 + (textScale - 1) * 0.7f)
-    private val agendaRow = Metrics.AGENDA_ROW * textScale
-    private val row = Metrics.ROW * textScale
     val allDayRowDp = Metrics.ALL_DAY_ROW * textScale
     /** The hours' own column, wide enough for its widest label at any font size. */
     val gutterDp = run {
@@ -125,85 +75,32 @@ class TimelineRenderer(
         max(Metrics.GUTTER_MIN, labels.maxOf(hour::measureText) / density + 9)
     }
 
-    var hits: List<HitRegion> = emptyList()
-        private set
-    /** The open day's summary button, in dp. */
-    var summaryButton: RectF? = null
-        private set
     var maxScroll = 0f
         private set
 
     // MARK: caches, valid for one data revision
 
-    private class DayInfo(val narrow: String, val short: String, val full: String, val number: String, val month: String, val dow: DayOfWeek, val isFirst: Boolean)
-
-    private val dayInfo = HashMap<Int, DayInfo>()
-    private val fills = HashMap<Int, Int>()
-    private val times = HashMap<Long, String>()
     private val slots = HashMap<Long, List<TimedFrame>>()
-    private val cuts = HashMap<Long, String>()
-    private var revision = -1
     private var slotHours: HourRange? = null
     private var slotHeight = 0f
     private var openWidth = 230.0
 
-    private fun info(data: CalendarData, day: Int): DayInfo = dayInfo.getOrPut(day) {
-        val d = data.indexer.date(day)
-        DayInfo(
-            d.dayOfWeek.getDisplayName(TextStyle.NARROW, locale), d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-            d.dayOfWeek.getDisplayName(TextStyle.FULL, locale).replaceFirstChar { it.titlecase(locale) },
-            d.dayOfMonth.toString(), d.month.getDisplayName(TextStyle.SHORT_STANDALONE, locale), d.dayOfWeek, d.dayOfMonth == 1,
-        )
-    }
-
-    private fun eventFill(color: Int) = fills.getOrPut(color) { palette.eventFill(color) }
-
-    private fun time(data: CalendarData, millis: Long): String = times.getOrPut(millis) {
-        timeFormat.format(Instant.ofEpochMilli(millis).atZone(data.indexer.zone))
-    }
-
-    /** [s] cut to [width] px with an ellipsis; "" when fewer than three characters would be left. */
-    private fun cut(s: String, width: Float, paint: TextPaint): String {
-        if (width <= 0) return ""
-        val bucket = (width / (2 * density)).toInt()
-        val key = (s.hashCode().toLong() shl 32) or ((bucket shl 3) or paintId(paint)).toLong()
-        return cuts.getOrPut(key) {
-            val w = bucket * 2 * density
-            if (paint.measureText(s) <= w) s else {
-                val short = TextUtils.ellipsize(s, paint, w, TextUtils.TruncateAt.END).toString()
-                if (short.length < 4) "" else short
-            }
-        }
-    }
-
-    private fun paintId(paint: TextPaint) = when (paint) {
-        title -> 1
-        bar -> 2
-        small -> 3
-        else -> 0
-    }
-
-    private fun Canvas.label(s: String, x: Float, baseline: Float, paint: Paint) = drawText(s, x, baseline, paint)
-    private fun center(paint: Paint, y: Float) = y - (paint.ascent() + paint.descent()) / 2
-
     // MARK: the frame
 
-    /** [allDayRows] may be fractional while the band grows or shrinks. */
-    fun draw(canvas: Canvas, s: FrameState, widthPx: Float, heightPx: Float, allDayRows: Float) {
-        if (revision != s.data.revision || slotHours != s.hours) {
-            if (revision != s.data.revision) { slots.clear(); times.clear() }
-            if (slotHours != s.hours) slots.clear()
-            if (cuts.size > 6000) cuts.clear()
-            revision = s.data.revision
+    /** [pillRows] and [allDayRows] may be fractional while the band under the header grows or shrinks. */
+    fun draw(canvas: Canvas, s: FrameState, widthPx: Float, heightPx: Float, pillRows: Float, allDayRows: Float) {
+        if (refresh(s.data) || slotHours != s.hours) {
+            slots.clear()
             slotHours = s.hours
         }
-        if (cuts.size > 12_000) cuts.clear()
         val d = density
         val header = headerDp * d
         val allDayTop = header + 3 * d
-        val top = header + (if (allDayRows > 0) 3 * d + allDayRows * allDayRowDp * d else 0f)
+        val pillsBottom = allDayTop + pillRows * allDayRowDp * d
+        val top = if (pillRows + allDayRows > 0) pillsBottom + allDayRows * allDayRowDp * d else header
         val gutter = if (s.timeSlots) gutterDp * d else 0f
         val regions = ArrayList<HitRegion>()
+        val labels = ArrayList<PillRegion>()
         maxScroll = 0f
         summaryButton = null
 
@@ -229,7 +126,8 @@ class TimelineRenderer(
 
         header(canvas, s, header, densityZoom)
         val bars = EventLayout.allDayRows(s.data.allDay(s.span.visibleDays), s.span.visibleDays, s.data.indexer)
-        if (allDayRows > 0) allDay(canvas, s, bars, allDayTop, top, regions)
+        if (pillRows > 0) highlights(canvas, s, allDayTop, pillsBottom, stripWidth * d, labels)
+        if (allDayRows > 0) allDay(canvas, s, bars, pillsBottom, top, regions)
 
         for (c in s.columns) {
             val w = (c.width * d).toFloat()
@@ -249,6 +147,7 @@ class TimelineRenderer(
         canvas.restore()
         if (s.timeSlots) gutter(canvas, s, header, hourTop, hourBottom, gutter)
         hits = regions
+        pills = labels
     }
 
     // MARK: columns
@@ -257,13 +156,14 @@ class TimelineRenderer(
         val x = (c.x * density).toFloat()
         val right = (c.right * density).toFloat()
         val isOff = !s.working.isWorkDay(info(s.data, c.day).dow)
-        val base = if (c.day == s.today && !densityZoom) palette.todayWash else 0
-        if (base != 0) {
-            fill.color = base
+        val tint = s.highlights.tint(c.day)
+        val isToday = c.day == s.today && !densityZoom
+        if (tint != null || isToday) {
+            fill.color = palette.tint(tint, if (isToday) palette.todayWash else palette.canvas)
             canvas.drawRect(x, 0f, right, height, fill)
         }
         if (!densityZoom) {
-            val off = if (base != 0) Palette.mix(palette.off, base, 0.5f) else palette.off
+            val off = palette.tint(tint, if (isToday) Palette.mix(palette.off, palette.todayWash, 0.5f) else palette.off)
             if (isOff && s.shadeDaysOff) {
                 fill.color = off
                 canvas.drawRect(x, 0f, right, height, fill)
@@ -303,12 +203,13 @@ class TimelineRenderer(
         val radius = Metrics.CARD_RADIUS * density
         val bottom = height - s.bottomInset - inset
         val alpha = (share * 255).toInt()
+        val tint = s.highlights.tint(c.day)
         val surface = if (c.day == s.today) palette.todayCard else palette.card
-        fill.color = surface
+        fill.color = palette.tint(tint, surface)
         fill.alpha = alpha
         canvas.drawRoundRect(x, inset, right, bottom, radius, radius, fill)
         if (s.timeSlots && s.shadeOffHours && s.working.isWorkDay(info(s.data, c.day).dow)) {
-            fill.color = if (c.day == s.today) Palette.mix(palette.off, surface, 0.5f) else palette.off
+            fill.color = palette.tint(tint, if (c.day == s.today) Palette.mix(palette.off, surface, 0.5f) else palette.off)
             fill.alpha = alpha
             clip.rewind()
             clip.addRoundRect(x, inset, right, bottom, radius, radius, Path.Direction.CW)
@@ -395,22 +296,38 @@ class TimelineRenderer(
         canvas.drawLine(0f, header, s.columns.last().right.toFloat() * d, header, stroke)
     }
 
-    private val ribbon = PathParser.createPathFromPathData(AppIcons.RIBBON)
+    // MARK: highlights and all-day bars
 
-    /** Opens the day's summary: on the open day only, and gone with it. Centre in px. */
-    private fun summaryIcon(canvas: Canvas, x: Float, y: Float, share: Float) {
-        fill.color = palette.accent
-        fill.alpha = (share * 255).toInt()
+    private fun highlights(canvas: Canvas, s: FrameState, top: Float, bottom: Float, width: Float, labels: MutableList<PillRegion>) {
+        val d = density
+        val rows = s.highlights.rows(s.span.visibleDays)
+        val first = s.columns.first().day
+        val rowHeight = allDayRowDp * d
+        val height = Metrics.ALL_DAY_BAR * textScale * d
         canvas.save()
-        canvas.translate(x - 12 * density, y - 12 * density)
-        canvas.scale(density, density)
-        canvas.drawPath(ribbon, fill)
+        canvas.clipRect(0f, top - 2 * d, width, bottom)
+        for (b in rows.bars) {
+            val a = s.columns.getOrNull(b.firstDay - first) ?: continue
+            val z = s.columns.getOrNull(b.lastDay - first) ?: continue
+            val gap = min(3.0, a.width * 0.12)
+            val x = ((a.x + gap) * d).toFloat()
+            val right = ((z.right - gap) * d).toFloat()
+            val y = top + b.row * rowHeight
+            if (pill(canvas, b.highlight, x, y, right, y + height, width)) labels.add(PillRegion(b.highlight, x / d, y / d, right / d, (y + rowHeight) / d))
+        }
+        // More than fit: how many, where the last row has a free day wide enough to say it.
+        val free = rows.hiddenDay?.let { s.columns.getOrNull(it - first) }
+        val text = "+${rows.hidden}"
+        val w = bar.measureText(text) + 14 * d
+        if (free != null && free.width * d >= w) {
+            val x = max(0f, (free.x * d).toFloat()) + 3 * d
+            val y = top + (rows.count - 1) * rowHeight
+            fill.color = palette.line
+            canvas.drawRoundRect(x, y, x + w, y + height, 5 * d, 5 * d, fill)
+            canvas.label(text, x + 7 * d, center(bar, y + height / 2), bar)
+        }
         canvas.restore()
-        fill.alpha = 255
-        if (share > 0.5f) summaryButton = RectF(x / density - 24, y / density - 24, x / density + 24, y / density + 24)
     }
-
-    // MARK: all-day bars
 
     private fun allDay(canvas: Canvas, s: FrameState, bars: List<AllDayBar>, top: Float, bottom: Float, hits: MutableList<HitRegion>) {
         val d = density
@@ -445,13 +362,11 @@ class TimelineRenderer(
         val open = min(openWidth, 225.0)
         return when {
             width < 40 -> Metrics.TICK
-            width < 64 -> lerp(Metrics.TICK, row, ((width - 40) / 24).toFloat())
-            width < 110 -> row
-            else -> lerp(row, agendaRow, ((width - 110) / (open - 110)).toFloat().coerceIn(0f, 1f))
+            width < 64 -> lerp(Metrics.TICK, rowDp, ((width - 40) / 24).toFloat())
+            width < 110 -> rowDp
+            else -> lerp(rowDp, agendaRowDp, ((width - 110) / (open - 110)).toFloat().coerceIn(0f, 1f))
         }
     }
-
-    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     private fun stackColumn(
         canvas: Canvas, s: FrameState, c: Column, x: Float, w: Float, top: Float, bottom: Float, bars: List<AllDayBar>, hits: MutableList<HitRegion>,
@@ -486,63 +401,12 @@ class TimelineRenderer(
         for (i in 0 until min(shown, events.size)) {
             val y = top + i * step - scroll
             if (y > bottom || y + h < top) continue
-            row(canvas, s, events[i], x + inset, y, x + w - inset, y + h)
+            row(canvas, s.data, events[i], x + inset, y, x + w - inset, y + h)
             if (isOpen) hits.add(HitRegion(events[i], x / d, max(y, top) / d, (x + w) / d, (y + step) / d))
         }
         if (shown < events.size && h >= 14 * d) {
             canvas.label(cut("+${events.size - shown} more", w - 10 * d, small), x + inset + 6 * d, center(small, top + shown * step + 9 * d), small)
         }
-        canvas.restore()
-    }
-
-    private fun row(canvas: Canvas, s: FrameState, e: CalEvent, left: Float, top: Float, right: Float, bottom: Float) {
-        val d = density
-        val h = bottom - top
-        val w = right - left
-        if (h < 10 * d || w < 26 * d) {
-            fill.color = e.color
-            canvas.drawRoundRect(left, top, right, bottom, 2 * d, 2 * d, fill)
-            return
-        }
-        // Solid tick → tinted row as it grows.
-        val t = ((h / d - 10) / 8).coerceIn(0f, 1f)
-        val radius = Metrics.EVENT_RADIUS * d
-        fill.color = if (t >= 1f) eventFill(e.color) else Palette.mix(eventFill(e.color), e.color, t)
-        canvas.drawRoundRect(left, top, right, bottom, radius, radius, fill)
-        stripe(canvas, e.color, left, top, bottom)
-        if (h < 17 * d) return
-        val overlap = !e.isAllDay && s.data.overlaps(e)
-        val textEnd = right - (if (overlap) 14 else 5) * d
-        val middle = (top + bottom) / 2
-        var x = left + (Metrics.STRIPE + 7) * d
-        val tall = h >= 40 * d * textScale
-        if (w >= 130 * d) {
-            val start = if (e.isAllDay) "All day" else time(s.data, e.start)
-            if (tall && !e.isAllDay && e.end > e.start) {
-                canvas.label(start, x, center(small, middle - 9 * d * textScale), small)
-                small.color = palette.tertiary
-                canvas.label(time(s.data, e.end), x, center(small, middle + 9 * d * textScale), small)
-                small.color = palette.secondary
-            } else canvas.label(start, x, center(small, middle), small)
-            x += (if (e.isAllDay) small.measureText(start) else timeWidth) + 9 * d
-        }
-        val place = if (tall) e.location else null
-        val name = cut(e.title, textEnd - x, title)
-        if (name.isNotEmpty()) canvas.label(name, x, center(title, if (place != null) middle - 9 * d * textScale else middle), title)
-        if (place != null) canvas.label(cut(place, textEnd - x, small), x, center(small, middle + 9 * d * textScale), small)
-        if (overlap) {
-            fill.color = palette.now
-            canvas.drawCircle(right - 8 * d, if (tall) top + 10 * d else middle, 3 * d, fill)
-        }
-    }
-
-    /** The calendar's colour along the leading edge, following the row's rounded corners. */
-    private fun stripe(canvas: Canvas, color: Int, left: Float, top: Float, bottom: Float) {
-        val r = Metrics.EVENT_RADIUS * density
-        fill.color = color
-        canvas.save()
-        canvas.clipRect(left, top, left + Metrics.STRIPE * density, bottom)
-        canvas.drawRoundRect(left, top, left + 4 * r, bottom, r, r, fill)
         canvas.restore()
     }
 

@@ -78,11 +78,16 @@ fun AccentRow(prefs: Prefs) {
     ) {
         Text("Accent color", Modifier.padding(start = 10.dp, end = 16.dp), style = MaterialTheme.typography.bodyLarge)
         Row(Modifier.widthIn(max = 48.dp * CHOICES).selectableGroup()) {
-            for (p in AccentPreset.entries) Swatch(p.title, swatch(p), prefs.accent == p, null, Modifier.weight(1f)) { prefs.accent = p }
-            Swatch(AccentChoice.System.title, swatch(AccentChoice.System), prefs.accent == AccentChoice.System, Icons.Outlined.Wallpaper, Modifier.weight(1f)) {
+            for (p in AccentPreset.entries) Swatch(p.title, Color(swatch(p).accent), prefs.accent == p, Modifier.weight(1f)) { prefs.accent = p }
+            val android = swatch(AccentChoice.System)
+            Swatch(AccentChoice.System.title, Color(android.accent), prefs.accent == AccentChoice.System, Modifier.weight(1f), Icons.Outlined.Wallpaper, Color(android.onAccent)) {
                 prefs.accent = AccentChoice.System
             }
-            Swatch("Custom color", custom?.let { swatch(it) }, prefs.accent is AccentChoice.Custom, Icons.Outlined.Palette, Modifier.weight(1f)) { picking = true }
+            val own = custom?.let { swatch(it) }
+            Swatch(
+                "Custom color", own?.let { Color(it.accent) }, prefs.accent is AccentChoice.Custom, Modifier.weight(1f), Icons.Outlined.Palette,
+                own?.let { Color(it.onAccent) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            ) { picking = true }
         }
     }
     if (picking) {
@@ -94,10 +99,11 @@ fun AccentRow(prefs: Prefs) {
     }
 }
 
-/** One accent as it will look; [colors] is null for a custom colour nobody has picked yet. The one in use wears a ring. */
+/** One colour to pick; [fill] is null for a custom one nobody has chosen yet. The one in use wears a ring. */
 @Composable
-private fun Swatch(title: String, colors: Palette?, selected: Boolean, icon: ImageVector?, modifier: Modifier, onPick: () -> Unit) {
-    val fill = colors?.let { Color(it.accent) }
+internal fun Swatch(
+    title: String, fill: Color?, selected: Boolean, modifier: Modifier, icon: ImageVector? = null, iconTint: Color = Color.Unspecified, onPick: () -> Unit,
+) {
     Box(modifier) {
         Tip(title) {
             Box(
@@ -110,7 +116,7 @@ private fun Swatch(title: String, colors: Palette?, selected: Boolean, icon: Ima
                     Modifier.size(28.dp).then(if (fill != null) Modifier.background(fill, CircleShape) else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = colors?.let { Color(it.onAccent) } ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = iconTint)
                 }
             }
         }

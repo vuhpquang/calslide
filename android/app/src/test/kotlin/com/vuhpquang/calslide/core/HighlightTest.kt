@@ -162,4 +162,80 @@ class HighlightTest {
         val visible = ix.index(cd("2026-12-01"))..ix.index(cd("2026-12-31"))
         assertEquals(listOf("long", "short"), Highlights.bars(list, visible, ix).map { it.highlight.label })
     }
+
+    // MARK: rows in view
+
+    private fun rows(visible: Pair<String, String>, vararg list: Highlight): HighlightRows {
+        val ix = ix()
+        return Highlights.rows(list.toList(), ix.index(cd(visible.first))..ix.index(cd(visible.second)), ix)
+    }
+
+    @Test fun twoRowsAtMostAndTheRestCounted() {
+        val r = rows(
+            "2026-12-01" to "2026-12-14",
+            hl("a", "2026-12-02", "2026-12-08"), hl("b", "2026-12-03", "2026-12-08"), hl("c", "2026-12-04", "2026-12-08"), hl("d", "2026-12-05", "2026-12-08"),
+        )
+        assertEquals(listOf("a", "b"), r.bars.map { it.highlight.label })
+        assertEquals(2, r.count)
+        assertEquals(2, r.hidden)
+        assertEquals("the count sits in the last row's first free day", ix().index(cd("2026-12-01")), r.hiddenDay)
+    }
+
+    @Test fun noRowsWithoutLabels() {
+        val r = rows("2026-12-01" to "2026-12-14", hl("", "2026-12-02", "2026-12-08"))
+        assertEquals(0, r.count)
+        assertEquals(0, r.hidden)
+        assertNull(r.hiddenDay)
+    }
+
+    @Test fun aRowThatIsFullHasNoPlaceForTheCount() {
+        val all = arrayOf("a", "b", "c").map { hl(it, "2026-11-01", "2026-12-31") }.toTypedArray()
+        assertNull(rows("2026-12-01" to "2026-12-14", *all).hiddenDay)
+    }
+
+    // MARK: editing
+
+    @Test fun pickingADayPastTheOtherEndTakesItAlong() {
+        val h = hl("x", "2026-12-28", "2026-12-31")
+        assertEquals(cd("2026-12-31"), h.startingOn(cd("2026-12-30")).end)
+        assertEquals("the same length further on", cd("2027-01-13"), h.startingOn(cd("2027-01-10")).end)
+        assertEquals(cd("2026-12-28"), h.endingOn(cd("2026-12-29")).start)
+        assertEquals(cd("2026-12-17"), h.endingOn(cd("2026-12-20")).start)
+    }
+
+    @Test fun pickingNeverGoesPastTheLongest() {
+        val h = hl("x", "2026-01-01", "2026-12-31")
+        assertEquals(Highlight.MAX_DAYS, h.startingOn(cd("2025-06-01")).dayCount)
+        assertEquals(cd("2025-06-01"), h.startingOn(cd("2025-06-01")).start)
+        assertEquals(Highlight.MAX_DAYS, h.endingOn(cd("2027-06-01")).dayCount)
+        assertEquals(cd("2027-06-01"), h.endingOn(cd("2027-06-01")).end)
+    }
+
+    @Test fun savingKeepsThePlaceOfAnOldOneAndAddsANewOneLast() {
+        val a = hl("a", "2026-12-01", "2026-12-02")
+        val b = hl("b", "2026-12-01", "2026-12-02")
+        assertEquals(listOf("a", "b"), Highlights.saved(listOf(a), b).map { it.label })
+        assertEquals(listOf("A", "b"), Highlights.saved(listOf(a, b), a.copy(label = " A ")).map { it.label })
+    }
+
+    @Test fun undoingADeletePutsItBackInItsPlace() {
+        val list = listOf("a", "b", "c").map { hl(it, "2026-12-01", "2026-12-02") }
+        val without = list - list[1]
+        assertEquals(list, Highlights.restored(without, list[1], 1))
+        assertEquals("others went meanwhile", listOf(list[1]), Highlights.restored(emptyList(), list[1], 1))
+        assertEquals("already back", list, Highlights.restored(list, list[1], 1))
+    }
+
+    @Test fun theListShowsTheLatestDatesFirst() {
+        val list = listOf(hl("dec", "2026-12-28", "2026-12-31"), hl("jan", "2027-01-08", "2027-01-10"), hl("long", "2026-12-28", "2027-01-05"))
+        assertEquals(listOf("jan", "long", "dec"), Highlights.latestFirst(list).map { it.label })
+    }
+
+    @Test fun datesAreWrittenOnceWhereTheyAgree() {
+        fun text(a: String, b: String) = hl("x", a, b).dates(java.util.Locale.UK)
+        assertEquals("9 Dec 2026 · 1 day", text("2026-12-09", "2026-12-09"))
+        assertEquals("28 – 31 Dec 2026 · 4 days", text("2026-12-28", "2026-12-31"))
+        assertEquals("28 Nov – 3 Dec 2026 · 6 days", text("2026-11-28", "2026-12-03"))
+        assertEquals("30 Dec 2026 – 3 Jan 2027 · 5 days", text("2026-12-30", "2027-01-03"))
+    }
 }

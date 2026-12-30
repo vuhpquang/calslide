@@ -14,7 +14,34 @@ import androidx.compose.ui.res.colorResource
 import com.vuhpquang.calslide.core.AccentChoice
 import com.vuhpquang.calslide.core.AccentPreset
 import com.vuhpquang.calslide.core.Contrast
+import com.vuhpquang.calslide.core.HighlightColor
 import com.vuhpquang.calslide.data.Appearance
+
+private val HighlightColor.light: Int
+    get() = when (this) {
+        HighlightColor.Red -> 0xD32F2F
+        HighlightColor.Orange -> 0xC25100
+        HighlightColor.Yellow -> 0x9A6B00
+        HighlightColor.Green -> 0x2E7D32
+        HighlightColor.Teal -> 0x00796B
+        HighlightColor.Blue -> 0x1976D2
+        HighlightColor.Purple -> 0x7B1FA2
+        HighlightColor.Pink -> 0xC2185B
+        HighlightColor.Gray -> 0x757575
+    }
+
+private val HighlightColor.dark: Int
+    get() = when (this) {
+        HighlightColor.Red -> 0xFF6B6B
+        HighlightColor.Orange -> 0xFFA040
+        HighlightColor.Yellow -> 0xFFD54F
+        HighlightColor.Green -> 0x66BB6A
+        HighlightColor.Teal -> 0x4DB6AC
+        HighlightColor.Blue -> 0x64B5F6
+        HighlightColor.Purple -> 0xBA68C8
+        HighlightColor.Pink -> 0xF06292
+        HighlightColor.Gray -> 0x9E9E9E
+    }
 
 /** CalSlide's colours (DESIGN.md §3 and "Android"), as ARGB so the canvas and Compose share one source. */
 class Palette private constructor(
@@ -43,6 +70,21 @@ class Palette private constructor(
     private val eventAlpha: Float,
 ) {
     fun eventFill(color: Int): Int = mix(color, canvas, eventAlpha)
+
+    /** A highlight's own colour (the Mac's): stripes, dots, the year band. */
+    fun highlight(color: HighlightColor): Int = argb(if (dark) color.dark else color.light)
+
+    private val tints = HashMap<Long, Int>()
+
+    /** A highlighted day's ground: [base], whatever the day has, with a breath of the highlight in it. Opaque. */
+    fun tint(color: HighlightColor?, base: Int): Int = if (color == null) base else tints.getOrPut((base.toLong() shl 8) or color.ordinal.toLong()) {
+        // Fainter where the day's quiet text would stop reading: today's card in the dark is already coloured.
+        val strengths = generateSequence(if (dark) 0.16f else 0.1f) { it - 0.01f }.takeWhile { it > 0.03f }
+        strengths.map { mix(highlight(color), base, it) }.firstOrNull { Contrast.ratio(secondary, it) >= 4.5 } ?: base
+    }
+
+    /** The ground of a highlight's label. */
+    fun pill(color: HighlightColor, base: Int = canvas): Int = mix(highlight(color), base, if (dark) 0.34f else 0.2f)
 
     companion object {
         fun mix(top: Int, base: Int, alpha: Float): Int {
@@ -95,7 +137,7 @@ private fun scheme(p: Palette) = if (p.dark) {
         background = Color(p.canvas), onBackground = Color(p.text), surface = Color(p.canvas), onSurface = Color(p.text),
         onSurfaceVariant = Color(p.secondary), surfaceContainerLowest = Color(p.canvas), surfaceContainerLow = Color(p.card),
         surfaceContainer = Color(p.menu), surfaceContainerHigh = Color(p.dialog), surfaceContainerHighest = Color(0xFF383C3B),
-        outline = Color(p.tertiary), outlineVariant = Color(p.line),
+        outline = Color(p.tertiary), outlineVariant = Color(p.line), error = Color(0xFFFF8A8D), onError = Color(0xFF3A0A0C),
     )
 } else {
     lightColorScheme(

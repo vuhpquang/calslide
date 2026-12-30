@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,11 +49,14 @@ import androidx.compose.ui.semantics.semantics
 import com.vuhpquang.calslide.core.CalEvent
 import com.vuhpquang.calslide.core.ColumnLayout
 import com.vuhpquang.calslide.core.EventLayout
+import com.vuhpquang.calslide.core.Highlight
+import com.vuhpquang.calslide.core.HighlightIndex
 import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.core.SlideTouch
 import com.vuhpquang.calslide.core.Spring
 import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.data.CalendarStore
+import com.vuhpquang.calslide.data.HighlightBook
 import com.vuhpquang.calslide.data.Prefs
 import com.vuhpquang.calslide.ui.theme.LocalPalette
 import kotlinx.coroutines.Job
@@ -66,9 +70,13 @@ import kotlin.math.abs
 
 private enum class Drag { None, Slide, Follow, Pan, Transform, Scroll, Ignore }
 
-/** Where the event whose details show was last drawn, in dp from the canvas's top left: its height, its day's width. */
-class EventSpot {
-    var rect by mutableStateOf<Rect?>(null)
+/** Where what a popover is about was last drawn, in dp from the canvas's top left. */
+class Spots {
+    /** The event whose details show: its height, its day's width. */
+    var event by mutableStateOf<Rect?>(null)
+        internal set
+    /** The highlight being edited, as it was when its editor opened: the editor stays put while its days change. */
+    var highlight by mutableStateOf<Rect?>(null)
         internal set
 }
 
@@ -79,7 +87,7 @@ class EventSpot {
  */
 @Composable
 fun TimelineCanvas(
-    model: TimelineModel, store: CalendarStore, prefs: Prefs, wide: Boolean, palm: PalmGuard, spot: EventSpot, modifier: Modifier = Modifier,
+    model: TimelineModel, store: CalendarStore, prefs: Prefs, highlights: HighlightBook, wide: Boolean, palm: PalmGuard, spots: Spots, modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
@@ -107,8 +115,12 @@ fun TimelineCanvas(
         }
         LaunchedEffect(model) { model.runMotion() }
 
-        // The all-day band grows and shrinks smoothly as rows come and go.
+        val marks by remember(data.indexer) { derivedStateOf { HighlightIndex(highlights.shown, data.indexer) } }
+        LaunchedEffect(highlights.draft?.id, maxWidth) { spots.highlight = null }
+
+        // The bands under the header grow and shrink smoothly as rows come and go.
         val rows = remember { Spring(0.0) }
+        val pillRows = remember { Spring(0.0) }
         val scope = rememberCoroutineScope()
         val fling = remember { arrayOfNulls<Job>(1) }
 
@@ -116,11 +128,15 @@ fun TimelineCanvas(
             Modifier
                 .fillMaxSize()
                 .semantics {
-                    contentDescription = describe(model, data, is24)
+                    contentDescription = describe(model, data, marks, is24)
                     customActions = buildList {
                         add(CustomAccessibilityAction("Next day") { model.step(1); true })
                         add(CustomAccessibilityAction("Previous day") { model.step(-1); true })
                         add(CustomAccessibilityAction("Day summary") { model.showSummary(); true })
+                        add(CustomAccessibilityAction("Highlight day") { highlights.create(data.indexer.date(model.openDay ?: model.todayIndex)); true })
+                        model.openDay?.let(marks::on)?.forEach { h ->
+                            add(CustomAccessibilityAction(if (h.label.isEmpty()) "Edit highlight" else "Edit highlight ${h.label}") { highlights.edit(h); true })
+                        }
                         add(CustomAccessibilityAction("Zoom in") { model.zoomBy(0.5); true })
                         add(CustomAccessibilityAction("Zoom out") { model.zoomBy(2.0); true })
                         model.openDay?.let { data.day(it) }?.let { it.allDay + it.timed }?.take(12)?.forEach { e ->
@@ -241,7 +257,7 @@ fun TimelineCanvas(
                                 }
                             }
                             // A finger that rested on the glass picks nothing: only a short touch chooses a day.
-                            Drag.None -> tap(model, target, hovered, short = precise || lifted - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
+                            Drag.None -> tap(model, highlights, target, hovered, short = precise || lifted - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
                             Drag.Follow, Drag.Ignore -> {}
                         }
                         if (precise) model.pointerUp(hovered)
@@ -254,23 +270,36 @@ fun TimelineCanvas(
             val span = model.span
             val bars = EventLayout.allDayRows(data.allDay(span.visibleDays), span.visibleDays, data.indexer)
             val wanted = bars.maxOfOrNull { it.row + 1 }?.coerceAtMost(Metrics.ALL_DAY_MAX) ?: 0
-            rows.target = wanted.toDouble()
-            if (rows.value == 0.0 || model.reduceMotion) rows.snap(rows.target)
-            if (!rows.settled) {
-                rows.step(1.0 / 60, 18.0)
-                model.nudge()
+            for ((band, count) in listOf(rows to wanted, pillRows to marks.rows(span.visibleDays).count)) {
+                band.target = count.toDouble()
+                if (band.value == 0.0 || model.reduceMotion) band.snap(band.target)
+                if (!band.settled) {
+                    band.step(1.0 / 60, 18.0)
+                    model.nudge()
+                }
             }
             val state = FrameState(
-                data, columns, span, model.openDay, model.focusDay, model.openProgress, model.scroll, model.todayIndex, now,
+                data, marks, columns, span, model.openDay, model.focusDay, model.openProgress, model.scroll, model.todayIndex, now,
                 prefs.timeSlots, prefs.hours, prefs.workingTime, prefs.shadeDaysOff, prefs.shadeOffHours, bottomInset,
             )
-            drawIntoCanvas { renderer.draw(it.nativeCanvas, state, size.width, size.height, rows.value.toFloat()) }
+            drawIntoCanvas { renderer.draw(it.nativeCanvas, state, size.width, size.height, pillRows.value.toFloat(), rows.value.toFloat()) }
             model.maxScroll = renderer.maxScroll
             model.selected?.let { e ->
                 val hit = renderer.hits.lastOrNull { it.event.id == e.id && it.event.start == e.start }
                 if (hit != null) {
                     val day = columns.firstOrNull { it.day == model.openDay && it.x < hit.right && it.right > hit.left }
-                    spot.rect = Rect(gutter + (day?.x?.toFloat() ?: hit.left), hit.top, gutter + (day?.right?.toFloat() ?: hit.right), hit.bottom)
+                    spots.event = Rect(gutter + (day?.x?.toFloat() ?: hit.left), hit.top, gutter + (day?.right?.toFloat() ?: hit.right), hit.bottom)
+                }
+            }
+            val draft = highlights.draft
+            if (draft != null && spots.highlight == null) {
+                val pill = renderer.pills.firstOrNull { it.highlight.id == draft.id }
+                val day = columns.firstOrNull { it.day in draft.dayRange(data.indexer) }
+                val header = renderer.headerDp
+                spots.highlight = when {
+                    pill != null -> Rect(gutter + pill.left.coerceAtLeast(0f), pill.top, gutter + pill.right.coerceAtMost(stripWidth), pill.bottom)
+                    day != null -> Rect(gutter + day.x.toFloat(), 0f, gutter + day.right.toFloat(), header)
+                    else -> Rect(gutter, 0f, gutter + stripWidth, header)
                 }
             }
         }
@@ -358,22 +387,24 @@ private const val WHEEL_LINE = 40f
 private const val SCROLL_REST = 300L
 private const val WHEEL_EXIT = 100L
 
-/** A day, and the event of it or its summary button that was touched. */
-private class Target(val day: Int, val event: CalEvent?, val summary: Boolean = false)
+/** A day, and what on it was touched: an event, a highlight's label or the summary button. */
+private class Target(val day: Int, val event: CalEvent? = null, val highlight: Highlight? = null, val summary: Boolean = false)
 
-/** Events count on the open day only; anywhere else, all-day bars too, a touch means the day. */
+/** Events count on the open day only; anywhere else, all-day bars too, a touch means the day. A label counts wherever it can be read. */
 private fun target(model: TimelineModel, renderer: TimelineRenderer, x: Float, y: Float, onHeader: Boolean): Target? {
     if (x < 0) return null
     val day = ColumnLayout.columnAt(model.columns(), x.toDouble())?.day ?: return null
-    if (day == model.openDay && renderer.summaryButton?.contains(x, y) == true) return Target(day, null, summary = true)
+    if (day == model.openDay && renderer.summaryButton?.contains(x, y) == true) return Target(day, summary = true)
+    renderer.pills.firstOrNull { it.contains(x, y) }?.let { return Target(day, highlight = it.highlight) }
     val event = if (onHeader || day != model.openDay) null else renderer.hits.lastOrNull { it.contains(x, y) }?.event
     return Target(day, event)
 }
 
-private fun tap(model: TimelineModel, target: Target?, hovered: Boolean, short: Boolean) {
+private fun tap(model: TimelineModel, highlights: HighlightBook, target: Target?, hovered: Boolean, short: Boolean) {
     if (target == null) return
     when {
         target.event != null -> model.selected = target.event
+        target.highlight != null -> if (short) highlights.edit(target.highlight) else return
         target.summary && short -> model.showSummary(target.day)
         // The pointer already opened this day and closes it by leaving; a press says whose summary to show.
         hovered && short -> model.summaryFollows(target.day)
@@ -385,12 +416,13 @@ private fun tap(model: TimelineModel, target: Target?, hovered: Boolean, short: 
 }
 
 /** What TalkBack reads: the open day and its events, or the span. */
-private fun describe(model: TimelineModel, data: CalendarData, is24: Boolean): String {
+private fun describe(model: TimelineModel, data: CalendarData, marks: HighlightIndex, is24: Boolean): String {
     val day = model.openDay ?: return "Calendar timeline. No day open."
     val date = data.indexer.date(day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
-    val events = data.day(day) ?: return "$date. No events."
+    val labels = marks.on(day).map { it.label }.filter { it.isNotEmpty() }
+    val events = data.day(day) ?: return (listOf(date) + labels + "No events").joinToString(". ")
     val time = DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a")
     val lines = events.allDay.map { "All day, ${it.title}" } +
         events.timed.map { "${time.format(Instant.ofEpochMilli(it.start).atZone(data.indexer.zone))}, ${it.title}" }
-    return "$date. ${lines.joinToString(". ")}"
+    return (listOf(date) + labels + lines).joinToString(". ")
 }
