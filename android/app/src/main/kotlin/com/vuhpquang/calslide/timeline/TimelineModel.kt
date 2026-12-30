@@ -53,6 +53,8 @@ class TimelineModel(
     private var wide = false
     /** Where a pointer hovers over the days, unless something else moved the open day since. */
     private var hoverX: Double? = null
+    /** What the month grid handed over before this had a width: a day to show, and the open one. */
+    private var taken: Pair<Int, Int?>? = null
     /** The other window class's span, and the day it was read around. */
     private var parked: Pair<Int, TimeSpan>? = null
 
@@ -90,11 +92,36 @@ class TimelineModel(
         frame++
     }
 
+    override fun take(from: DayModel) {
+        val t = todayIndex
+        val near = from.openDay ?: if (t >= from.from && t < from.until) t else from.from.toInt()
+        if (width <= 0) {
+            taken = near to from.openDay
+            return
+        }
+        // Back from a look at the month: the same days as before, unless it moved on.
+        val here = TimeSpan(start.target, days.target)
+        if (near >= here.start && near < here.end) place(here) else place(spanAround(near, days.target))
+        reopen(from.openDay)
+    }
+
+    private fun reopen(day: Int?) {
+        openDay = null
+        openness.snap(0.0)
+        day?.let(::openNow)
+        frame++
+    }
+
     private fun defaultDays(): Double = if (wide) 31.0 else 14.0
 
     private fun restore() {
         ready = true
         val count = (prefs.spanDays(wide) ?: defaultDays()).coerceIn(TimeSpan.MIN_DAYS, TimeSpan.MAX_DAYS)
+        taken?.let { (near, open) ->
+            taken = null
+            place(spanAround(near, count))
+            return reopen(open)
+        }
         val saved = prefs.view.takeIf { prefs.launchView == LaunchView.LeftOff }
         val t = todayIndex
         if (saved == null) {

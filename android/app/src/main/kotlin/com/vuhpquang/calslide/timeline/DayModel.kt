@@ -67,6 +67,17 @@ abstract class DayModel(
     abstract fun jump(day: Int)
     abstract fun save()
 
+    /** The other view was up until now: shows the same part of the year, with the same day open. */
+    protected abstract fun take(from: DayModel)
+
+    fun takeOver(from: DayModel) {
+        take(from)
+        summaryDay = from.summaryDay
+        from.summaryDay = null
+        from.selected = null
+        save()
+    }
+
     // MARK: an event's details
 
     private var selectedEvent by mutableStateOf<CalEvent?>(null)

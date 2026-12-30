@@ -175,15 +175,11 @@ class HighlightIndex(val all: List<Highlight>, val indexer: DayIndexer) {
     fun on(day: Int): List<Highlight> = byDay[day].orEmpty()
     fun tint(day: Int): HighlightColor? = byDay[day]?.last()?.color
 
-    private var visible: IntRange? = null
-    private var visibleRows = HighlightRows.NONE
+    private val rows = HashMap<IntRange, HighlightRows>()
 
-    /** The label pills over [days], worked out again only when other days come into view. */
+    /** The label pills over [days], worked out once for each stretch of days that comes into view. */
     fun rows(days: IntRange): HighlightRows {
-        if (visible != days) {
-            visible = days
-            visibleRows = Highlights.rows(all, days, indexer)
-        }
-        return visibleRows
+        if (rows.size > 64) rows.clear()
+        return rows.getOrPut(days) { Highlights.rows(all, days, indexer) }
     }
 }

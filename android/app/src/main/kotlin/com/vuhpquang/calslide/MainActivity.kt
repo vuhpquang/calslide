@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.timeline.reduceMotion = !ValueAnimator.areAnimatorsEnabled()
+        for (m in listOf(app.timeline, app.grid)) m.reduceMotion = !ValueAnimator.areAnimatorsEnabled()
         checkAccess()
         val changes = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
         changes.addAction(Intent.ACTION_TIME_CHANGED)
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         unregisterReceiver(clock)
-        app.timeline.save()
+        app.days.save()
         app.usage.onBackground()
     }
 
@@ -101,6 +101,6 @@ class MainActivity : ComponentActivity() {
         if (!now) return
         app.store.observe()
         if (changed || !app.store.ready.value || app.store.zoneChanged) app.store.refresh()
-        app.timeline.refreshDay()
+        app.days.refreshDay()
     }
 }

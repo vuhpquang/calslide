@@ -17,6 +17,9 @@ import kotlin.reflect.KProperty
 
 enum class Appearance(val label: String) { System("System"), Light("Light"), Dark("Dark") }
 
+/** The three ways to look at the days. */
+enum class MainView(val label: String) { Days("Days"), Hours("Hours"), Month("Month") }
+
 enum class LaunchView(val label: String) { LeftOff("Where I left off"), Today("Today") }
 
 /** Where the timeline was. Days are dates, so a time-zone change can't move them. */
@@ -34,6 +37,15 @@ class Prefs(context: Context) {
     }
     var launchView by enum("launchView", LaunchView.LeftOff)
     var timeSlots by flag("timeSlots", false)
+        private set
+    private var monthView by flag("monthView", false)
+    /** The month grid keeps what the days had: hours or none. */
+    var mainView: MainView
+        get() = if (monthView) MainView.Month else if (timeSlots) MainView.Hours else MainView.Days
+        set(v) {
+            monthView = v == MainView.Month
+            if (v != MainView.Month) timeSlots = v == MainView.Hours
+        }
     var yearBand by flag("yearBand", true)
     var shadeDaysOff by flag("shadeDaysOff", true)
     var shadeOffHours by flag("shadeOffHours", true)

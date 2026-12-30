@@ -2,6 +2,8 @@ package com.vuhpquang.calslide.core
 
 import java.time.DayOfWeek
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class TilePosition(val row: Int, val col: Int)
 
@@ -12,6 +14,10 @@ data class MonthGrid(val month: YearMonth, val weeks: List<List<Int>>, val month
         val row = weeks.indexOfFirst { day in it }
         return if (row < 0) null else TilePosition(row, weeks[row].indexOf(day))
     }
+
+    /** "December 2026". */
+    fun title(locale: Locale): String =
+        DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month).replaceFirstChar { it.titlecase(locale) }
 
     companion object {
         /** The month [day] is in, its weeks starting on [firstDay]. */

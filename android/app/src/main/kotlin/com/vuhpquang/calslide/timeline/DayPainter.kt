@@ -10,6 +10,7 @@ import android.text.TextUtils
 import androidx.core.graphics.PathParser
 import com.vuhpquang.calslide.core.CalEvent
 import com.vuhpquang.calslide.core.Highlight
+import com.vuhpquang.calslide.core.HighlightColor
 import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.ui.AppIcons
 import com.vuhpquang.calslide.ui.theme.Palette
@@ -45,7 +46,7 @@ abstract class DayPainter(
     protected val clip = Path()
     protected val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-    private fun paint(size: Float, color: Int, bold: Boolean = false, tabular: Boolean = false) =
+    protected fun paint(size: Float, color: Int, bold: Boolean = false, tabular: Boolean = false) =
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             textSize = size * sp
             this.color = color
@@ -142,9 +143,20 @@ abstract class DayPainter(
     protected fun Canvas.label(s: String, x: Float, baseline: Float, paint: Paint) = drawText(s, x, baseline, paint)
     protected fun center(paint: Paint, y: Float) = y - (paint.ascent() + paint.descent()) / 2
 
+    /** The ground of a day: a day off or today shaded, and a highlight's tint over either. On the open [card] only today and the tint show. */
+    protected fun ground(tint: HighlightColor?, isToday: Boolean, isOff: Boolean, card: Boolean = false): Int = palette.tint(
+        tint,
+        when {
+            card -> if (isToday) palette.todayCard else palette.card
+            isOff && isToday -> Palette.mix(palette.off, palette.todayWash, 0.5f)
+            isOff -> palette.off
+            else -> if (isToday) palette.todayWash else palette.canvas
+        },
+    )
+
     // MARK: the summary button
 
-    private val ribbon = PathParser.createPathFromPathData(AppIcons.RIBBON)
+    private val ribbon = PathParser.createPathFromPathData(AppIcons.RIBBON).apply { fillType = Path.FillType.EVEN_ODD }
 
     /** Opens the day's summary: on the open day only, and gone with it. Centre in px. */
     protected fun summaryIcon(canvas: Canvas, x: Float, y: Float, share: Float) {

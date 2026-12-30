@@ -4,6 +4,8 @@ import android.view.KeyEvent
 import com.vuhpquang.calslide.CalSlideApplication
 import com.vuhpquang.calslide.core.HourRange
 import com.vuhpquang.calslide.core.Shortcut
+import com.vuhpquang.calslide.data.MainView
+import com.vuhpquang.calslide.timeline.DayModel
 import com.vuhpquang.calslide.usage.Feature
 
 /** `+` shows this share of the days, `−` its inverse (the Mac's). */
@@ -30,10 +32,12 @@ class ShortcutKeys {
 
 /** What a shortcut does on the timeline; false leaves the key to Android. */
 fun perform(key: Shortcut, app: CalSlideApplication): Boolean {
-    val model = app.timeline
+    val model = app.days
+    val timeline = app.timeline
     val prefs = app.prefs
+    val month = prefs.mainView == MainView.Month
     fun hours(range: HourRange): Boolean {
-        if (!prefs.timeSlots) return false
+        if (prefs.mainView != MainView.Hours) return false
         prefs.hours = range
         return true
     }
@@ -43,9 +47,14 @@ fun perform(key: Shortcut, app: CalSlideApplication): Boolean {
         Shortcut.PreviousDay -> { model.step(-1); model.save() }
         Shortcut.NextDay -> { model.step(1); model.save() }
         Shortcut.Today -> model.goToday()
-        Shortcut.ZoomIn -> model.zoomBy(KEY_ZOOM)
-        Shortcut.ZoomOut -> model.zoomBy(1 / KEY_ZOOM)
-        Shortcut.TimeSlots -> { prefs.timeSlots = !prefs.timeSlots; app.usage.opened(Feature.TimeSlots) }
+        Shortcut.PreviousWeek -> week(model, -1)
+        Shortcut.NextWeek -> week(model, 1)
+        Shortcut.ZoomIn -> if (month) return false else timeline.zoomBy(KEY_ZOOM)
+        Shortcut.ZoomOut -> if (month) return false else timeline.zoomBy(1 / KEY_ZOOM)
+        Shortcut.Days -> app.show(MainView.Days)
+        Shortcut.Hours -> app.show(MainView.Hours)
+        Shortcut.Month -> app.show(MainView.Month)
+        Shortcut.TimeSlots -> app.show(if (prefs.mainView == MainView.Hours) MainView.Days else MainView.Hours)
         Shortcut.DaySummary -> if (model.summaryDay == null) model.showSummary() else model.closeSummary()
         Shortcut.Highlight -> app.highlights.create(model.indexer.date(model.openDay ?: model.todayIndex))
         Shortcut.EarlierStart -> return hours(prefs.hours.withStart(prefs.hours.start - 1))
@@ -57,4 +66,9 @@ fun perform(key: Shortcut, app: CalSlideApplication): Boolean {
     }
     app.usage.opened(Feature.Shortcuts)
     return true
+}
+
+private fun week(model: DayModel, direction: Int) {
+    model.reveal((model.openDay ?: (model.todayIndex - 7 * direction)) + 7 * direction)
+    model.save()
 }

@@ -159,11 +159,11 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
         val tint = s.highlights.tint(c.day)
         val isToday = c.day == s.today && !densityZoom
         if (tint != null || isToday) {
-            fill.color = palette.tint(tint, if (isToday) palette.todayWash else palette.canvas)
+            fill.color = ground(tint, isToday, isOff = false)
             canvas.drawRect(x, 0f, right, height, fill)
         }
         if (!densityZoom) {
-            val off = palette.tint(tint, if (isToday) Palette.mix(palette.off, palette.todayWash, 0.5f) else palette.off)
+            val off = ground(tint, isToday, isOff = true)
             if (isOff && s.shadeDaysOff) {
                 fill.color = off
                 canvas.drawRect(x, 0f, right, height, fill)
@@ -205,7 +205,7 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
         val alpha = (share * 255).toInt()
         val tint = s.highlights.tint(c.day)
         val surface = if (c.day == s.today) palette.todayCard else palette.card
-        fill.color = palette.tint(tint, surface)
+        fill.color = ground(tint, c.day == s.today, isOff = false, card = true)
         fill.alpha = alpha
         canvas.drawRoundRect(x, inset, right, bottom, radius, radius, fill)
         if (s.timeSlots && s.shadeOffHours && s.working.isWorkDay(info(s.data, c.day).dow)) {

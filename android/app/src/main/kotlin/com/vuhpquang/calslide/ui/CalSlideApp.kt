@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
@@ -76,6 +79,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -87,6 +91,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,11 +103,16 @@ import com.vuhpquang.calslide.core.PalmGuard
 import com.vuhpquang.calslide.core.Shortcut
 import com.vuhpquang.calslide.core.WindowLayout
 import com.vuhpquang.calslide.data.HighlightBook
+import com.vuhpquang.calslide.data.MainView
+import com.vuhpquang.calslide.timeline.DayModel
+import com.vuhpquang.calslide.timeline.GridCanvas
 import com.vuhpquang.calslide.timeline.Spots
 import com.vuhpquang.calslide.timeline.TimelineCanvas
 import com.vuhpquang.calslide.timeline.YearBand
 import com.vuhpquang.calslide.timeline.ZoomPreset
 import com.vuhpquang.calslide.usage.Feature
+import java.time.YearMonth
+import java.time.format.TextStyle
 import kotlin.math.floor
 
 @Composable
@@ -197,7 +208,11 @@ private fun MainScreen(
     app: CalSlideApplication, granted: Boolean, layout: WindowLayout, sidebar: Boolean, covered: Boolean, keys: ShortcutKeys, onAccessChanged: () -> Unit,
     onCalendars: () -> Unit, onSettings: () -> Unit,
 ) {
-    val model = app.timeline
+    val timeline = app.timeline
+    val grid = app.grid
+    val view = app.prefs.mainView
+    val month = view == MainView.Month
+    val model: DayModel = if (month) grid else timeline
     val data by app.store.data.collectAsState()
     val ready by app.store.ready.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
@@ -206,14 +221,14 @@ private fun MainScreen(
     val spots = remember { Spots() }
     // The timeline has the focus until Tab takes it to a button, or the first key press would light one up.
     val focus = remember { FocusRequester() }
-    LaunchedEffect(granted, empty, covered) { if (granted && !empty && !covered) focus.requestFocus() }
+    LaunchedEffect(granted, empty, covered, month) { if (granted && !empty && !covered) focus.requestFocus() }
     val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { WindowLayout.MEDIUM_FROM.dp.toPx() }
-    val title by remember(locale, data.indexer) { derivedStateOf { model.title(data.indexer, locale) } }
-    val year by remember(data.indexer) {
-        derivedStateOf { data.indexer.date(model.openDay ?: floor(model.span.start + model.span.dayCount / 2).toInt()).year }
+    val title by remember(model, locale, data.indexer) { derivedStateOf { model.title(data.indexer, locale) } }
+    val year by remember(model, data.indexer) {
+        derivedStateOf { data.indexer.date(model.openDay ?: floor((model.from + model.until) / 2).toInt()).year }
     }
-    LaunchedEffect(granted, data.indexer) {
-        if (granted) snapshotFlow { model.span.visibleDays to year }.collect { (days, y) -> app.store.want(days, y) }
+    LaunchedEffect(granted, model, data.indexer) {
+        if (granted) snapshotFlow { model.visibleDays to year }.collect { (days, y) -> app.store.want(days, y) }
     }
     Column(
         Modifier.fillMaxSize().watchPen(palm).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -226,14 +241,15 @@ private fun MainScreen(
                     TextButton({ model.goToday() }) { Text("Today") }
                     Action("Later", Icons.AutoMirrored.Outlined.KeyboardArrowRight) { model.page(1) }
                 }
-                SpanMenu(title, Modifier.weight(1f)) { model.zoomTo(it) }
+                if (month) MonthMenu(title, grid.grid.month, Modifier.weight(1f)) { grid.go(it); grid.save() }
+                else TitleMenu(title, "Change zoom", ZoomPreset.entries, { it.label }, null, Modifier.weight(1f)) { timeline.zoomTo(it) }
                 if (layout == WindowLayout.Compact) Action("Today", Icons.Outlined.Today) { model.goToday() }
-                Toggle("Time slots", Icons.Outlined.Schedule, app.prefs.timeSlots) { app.prefs.timeSlots = it; app.usage.opened(Feature.TimeSlots) }
+                ViewMenu(view, app::show)
                 if (layout == WindowLayout.Expanded) {
-                    val zoomsOut by remember { derivedStateOf { model.canZoomOut } }
-                    val zoomsIn by remember { derivedStateOf { model.canZoomIn } }
-                    Action("Zoom out", Icons.Outlined.ZoomOut, zoomsOut) { model.zoomBy(1 / KEY_ZOOM) }
-                    Action("Zoom in", Icons.Outlined.ZoomIn, zoomsIn) { model.zoomBy(KEY_ZOOM) }
+                    val zoomsOut by remember { derivedStateOf { timeline.canZoomOut } }
+                    val zoomsIn by remember { derivedStateOf { timeline.canZoomIn } }
+                    Action("Zoom out", Icons.Outlined.ZoomOut, zoomsOut && !month) { timeline.zoomBy(1 / KEY_ZOOM) }
+                    Action("Zoom in", Icons.Outlined.ZoomIn, zoomsIn && !month) { timeline.zoomBy(KEY_ZOOM) }
                 } else {
                     Action("Calendars", Icons.Outlined.Checklist, onClick = onCalendars)
                 }
@@ -250,10 +266,9 @@ private fun MainScreen(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (app.prefs.yearBand) YearBand(model, app.store, app.highlights, year, palm)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        TimelineCanvas(
-                            model, app.store, app.prefs, app.highlights, wide, palm, spots,
-                            Modifier.fillMaxSize().focusRequester(focus).onFocusChanged { keys.onDays = it.isFocused }.focusable(),
-                        )
+                        val fill = Modifier.fillMaxSize().focusRequester(focus).onFocusChanged { keys.onDays = it.isFocused }.focusable()
+                        if (month) GridCanvas(grid, app.store, app.prefs, app.highlights, tiles = layout != WindowLayout.Compact, palm, spots, fill)
+                        else TimelineCanvas(timeline, app.store, app.prefs, app.highlights, wide, palm, spots, fill)
                         if (layout != WindowLayout.Compact) {
                             model.selected?.let { event -> spots.event?.let { EventPopover(app, event, it) { model.selected = null } } }
                             if (!covered) app.highlights.draft?.let { draft -> spots.highlight?.let { HighlightPopover(app.highlights, draft, it) } }
@@ -280,13 +295,13 @@ private fun Modifier.watchPen(palm: PalmGuard) = pointerInput(palm) {
     }
 }
 
-/** The month in view; tapping it offers the spans a pinch would reach. */
+/** What is in view; tapping it offers the spans a pinch would reach, or the year's months. */
 @Composable
-private fun SpanMenu(title: String, modifier: Modifier, onPick: (ZoomPreset) -> Unit) {
+private fun <T> TitleMenu(title: String, does: String, options: List<T>, label: (T) -> String, current: T?, modifier: Modifier, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
-            Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Change zoom") { open = true }
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = does) { open = true }
                 .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -294,7 +309,46 @@ private fun SpanMenu(title: String, modifier: Modifier, onPick: (ZoomPreset) -> 
             Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            for (p in ZoomPreset.entries) DropdownMenuItem(text = { Text(p.label) }, onClick = { open = false; onPick(p) })
+            for (o in options) Choice(label(o), null, o == current) { open = false; onPick(o) }
+        }
+    }
+}
+
+@Composable
+private fun MonthMenu(title: String, month: YearMonth, modifier: Modifier, onPick: (YearMonth) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val months = remember(month.year) { (1..12).map { YearMonth.of(month.year, it) } }
+    TitleMenu(title, "Change month", months, { it.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { c -> c.titlecase(locale) } }, month, modifier, onPick)
+}
+
+/** One entry of a menu; the one in use is marked. */
+@Composable
+private fun Choice(label: String, icon: ImageVector?, current: Boolean, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (current) scheme.primary else scheme.onSurfaceVariant
+    DropdownMenuItem(
+        text = { Text(label) }, onClick = onPick,
+        modifier = Modifier.background(if (current) scheme.primaryContainer else Color.Transparent).semantics { selected = current },
+        leadingIcon = icon?.let { { Icon(it, null, tint = tint) } },
+        trailingIcon = if (current) { { Icon(Icons.Outlined.Check, null, tint = tint) } } else null,
+    )
+}
+
+private val MainView.icon: ImageVector
+    get() = when (this) {
+        MainView.Days -> AppIcons.Days
+        MainView.Hours -> Icons.Outlined.Schedule
+        MainView.Month -> AppIcons.Month
+    }
+
+/** Days, hours or the month: the button wears the one in use. */
+@Composable
+private fun ViewMenu(view: MainView, onPick: (MainView) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Tip("View") { IconButton({ open = true }) { Icon(view.icon, "View, ${view.label}") } }
+        DropdownMenu(open, onDismissRequest = { open = false }, Modifier.widthIn(min = 184.dp)) {
+            for (v in MainView.entries) Choice(v.label, v.icon, v == view) { open = false; if (v != view) onPick(v) }
         }
     }
 }

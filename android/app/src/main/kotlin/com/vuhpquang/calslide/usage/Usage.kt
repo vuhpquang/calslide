@@ -32,6 +32,8 @@ enum class Feature(val id: String) {
     Shortcuts("keyboard_shortcuts"),
     DaySummary("day_summary"),
     HighlightEditor("highlight_editor"),
+    ViewDays("view_timeline"),
+    ViewMonth("view_tiles"),
 }
 
 /** Same id at most once per ten minutes, so sliding all day is still one event per window. */
