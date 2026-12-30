@@ -9,12 +9,19 @@ import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vuhpquang.calslide.core.ColumnLayout
+import com.vuhpquang.calslide.core.GridSlide
+import com.vuhpquang.calslide.core.Highlight
+import com.vuhpquang.calslide.core.HighlightColor
+import com.vuhpquang.calslide.data.MainView
+import com.vuhpquang.calslide.timeline.Metrics
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.UUID
 
 /** The fingers, for real: what `adb shell input` can't do (two of them) and what the slide must keep doing. */
 class GestureTest {
@@ -22,22 +29,32 @@ class GestureTest {
     private val app get() = inst.targetContext.applicationContext as CalSlideApplication
     private val model get() = app.timeline
     private val width get() = inst.targetContext.resources.displayMetrics.widthPixels.toFloat()
-    private var slots = false
+    private val grid get() = app.grid
+    private val density get() = inst.targetContext.resources.displayMetrics.density
+    private var view = MainView.Days
+    private var marks = emptyList<Highlight>()
     private var sidebar: Boolean? = null
     private val height get() = inst.targetContext.resources.displayMetrics.heightPixels.toFloat()
 
     @Before fun open() {
         inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, Manifest.permission.READ_CALENDAR)
         val intent = Intent(inst.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        slots = app.prefs.timeSlots
+        view = app.prefs.mainView
+        marks = app.prefs.highlights
         sidebar = app.prefs.sidebar
         inst.startActivitySync(intent)
         // Without the hours' column and the calendars the middle of the screen is the middle of the range.
-        onMain { app.prefs.timeSlots = false; app.prefs.sidebar = false }
+        onMain { app.show(MainView.Days); app.prefs.sidebar = false; app.days.closeSummary() }
         SystemClock.sleep(2500)
     }
 
-    @After fun putBack() = onMain { app.prefs.timeSlots = slots; app.prefs.sidebar = sidebar }
+    @After fun putBack() = onMain {
+        app.highlights.cancel()
+        app.days.closeSummary()
+        app.show(view)
+        app.prefs.sidebar = sidebar
+        app.prefs.highlights = marks
+    }
 
     private fun <T> onMain(block: () -> T): T {
         var out: T? = null
@@ -46,13 +63,13 @@ class GestureTest {
     }
 
     /** Fingers go from [from] to [to] (x as shares of the width, at mid-height) in [steps]. */
-    private fun drag(from: List<Float>, to: List<Float>, y: Float = 0.6f, steps: Int = 20) {
+    private fun drag(from: List<Float>, to: List<Float>, y: Float = 0.6f, steps: Int = 20, toY: Float = y) {
         val down = SystemClock.uptimeMillis()
         val n = from.size
         val props = Array(n) { i -> PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
         fun send(action: Int, count: Int, f: Float) {
             val coords = Array(count) { i ->
-                PointerCoords().apply { x = (from[i] + (to[i] - from[i]) * f) * width; this.y = y * height; pressure = 1f; size = 1f }
+                PointerCoords().apply { x = (from[i] + (to[i] - from[i]) * f) * width; this.y = (y + (toY - y) * f) * height; pressure = 1f; size = 1f }
             }
             val e = MotionEvent.obtain(
                 down, SystemClock.uptimeMillis(), action, count, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
@@ -114,14 +131,14 @@ class GestureTest {
     }
 
     /** One finger down at [x] (a share of the width) for [ms], rolling [roll] dp to the right meanwhile. */
-    private fun touch(x: Float, ms: Long = 60, roll: Float = 0f) {
+    private fun touch(x: Float, ms: Long = 60, roll: Float = 0f, y: Float = 0.6f) {
         val at = x * width
         val by = roll * inst.targetContext.resources.displayMetrics.density
         val down = SystemClock.uptimeMillis()
         fun send(action: Int, px: Float, time: Long) {
             // Without a tool type Android calls it unknown, and only a finger is a finger to the timeline.
             val props = arrayOf(PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
-            val coords = arrayOf(PointerCoords().apply { this.x = px; y = 0.6f * height; pressure = 1f; size = 1f })
+            val coords = arrayOf(PointerCoords().apply { this.x = px; this.y = y * height; pressure = 1f; size = 1f })
             val e = MotionEvent.obtain(down, time, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
             assertTrue(inst.uiAutomation.injectInputEvent(e, true))
             e.recycle()
@@ -205,5 +222,140 @@ class GestureTest {
         assertEquals(last + 3, open)
         assertTrue("the open day is in view", open in after.visibleDays)
         assertEquals("whole days", Math.rint(after.start), after.start, 1e-6)
+    }
+
+    // MARK: the summary and the highlights
+
+    @Test fun theButtonOnTheOpenDayOpensItsSummary() {
+        val day = openInTheMiddle(14.0)
+        val at = inst.uiAutomation.days()
+        val right = onMain { model.columns().first { it.day == day }.right }.toFloat()
+        touch((at.left + (right - 26) * density) / width, y = (at.top + Metrics.HEADER * 0.52f * density) / height)
+        settle()
+        assertEquals(day, onMain { model.summaryDay })
+        assertEquals("the day stays open behind it", day, onMain { model.openDay })
+    }
+
+    @Test fun aHighlightsLabelOpensItsEditor() {
+        val day = openInTheMiddle(14.0)
+        val mark = Highlight(UUID.randomUUID(), "Tết", HighlightColor.Orange, onMain { model.indexer.date(day) }, onMain { model.indexer.date(day) })
+        onMain { app.prefs.highlights = listOf(mark) }
+        settle()
+        val at = inst.uiAutomation.days()
+        val left = onMain { model.columns().first { it.day == day }.x }.toFloat()
+        touch((at.left + (left + 24) * density) / width, y = (at.top + (Metrics.HEADER + Metrics.ALL_DAY_BAR / 2 + 2) * density) / height)
+        settle()
+        assertEquals(mark.id, onMain { app.highlights.draft?.id })
+        assertEquals("the day under it stays as it was", day, onMain { model.openDay })
+    }
+
+    // MARK: the month grid
+
+    /** The grid with the 15th open, a day with weeks above and below it. */
+    private fun openMonth(): Int {
+        onMain { app.show(MainView.Month); grid.goToday() }
+        val day = onMain { grid.grid.monthDays.first + 14 }
+        onMain { grid.open(day) }
+        settle()
+        return day
+    }
+
+    /** The middle of a day's date, as shares of the screen: a tile's events are taps of their own once it is open. */
+    private fun cell(day: Int): Pair<Float, Float> {
+        val at = inst.uiAutomation.days()
+        return onMain {
+            val layout = grid.layout()
+            val p = layout.grid.position(day)!!
+            val c = layout.columns[p.col]
+            (at.left + (c.x + c.width / 2).toFloat() * density) / width to (at.top + (layout.rows[p.row].y + 14).toFloat() * density) / height
+        }
+    }
+
+    private fun touchDay(day: Int, ms: Long = 60, roll: Float = 0f) = cell(day).let { (x, y) -> touch(x, ms, roll, y) }
+
+    /** From a day's cell, [days] columns of the closed grid to the right and [dp] down. */
+    private fun slideFrom(day: Int, days: Float, dp: Float) {
+        val at = inst.uiAutomation.days()
+        val (x, y) = cell(day)
+        drag(listOf(x), listOf(x + days * at.width() / 7 / width), y, steps = 25, toY = y + dp * density / height)
+    }
+
+    @Test fun inTheGridAShortTouchOpensExactlyTheDayUnderIt() {
+        val first = openMonth() - 14
+        for (day in listOf(first, first + 9, first + 26, first + 13)) {
+            touchDay(day)
+            settle()
+            assertEquals(day, onMain { grid.openDay })
+        }
+    }
+
+    @Test fun inTheGridTouchingTheOpenDayClosesIt() {
+        val day = openMonth()
+        touchDay(day)
+        settle()
+        assertNull(onMain { grid.openDay })
+        touchDay(day)
+        settle()
+        assertEquals(day, onMain { grid.openDay })
+    }
+
+    @Test fun inTheGridAFingerThatRestsChangesNothing() {
+        val day = openMonth()
+        touchDay(day - 7, ms = 900)
+        settle()
+        assertEquals(day, onMain { grid.openDay })
+    }
+
+    @Test fun inTheGridASidewaysSlideMovesByDaysFromTheOpenOne() {
+        for (from in listOf(-14, 14, -5)) {
+            val day = openMonth()
+            val start = onMain { grid.grid.weeks[grid.grid.position(day + from)!!.row][2] }
+            slideFrom(start, 2.2f, 0f)
+            assertEquals("later, from $from", day + 2, onMain { grid.openDay })
+        }
+        val day = openMonth()
+        slideFrom(onMain { grid.grid.weeks[0][5] }, -2.2f, 0f)
+        assertEquals("earlier", day - 2, onMain { grid.openDay })
+    }
+
+    @Test fun inTheGridASlideUpOrDownMovesByWeeks() {
+        var day = openMonth()
+        slideFrom(day - 7, 0f, GridSlide.WEEK.toFloat() * 1.1f)
+        assertEquals("down", day + 7, onMain { grid.openDay })
+        day = openMonth()
+        slideFrom(day + 7, 0f, -GridSlide.WEEK.toFloat() * 1.1f)
+        assertEquals("up", day - 7, onMain { grid.openDay })
+    }
+
+    /** On the phone only: a tablet's day opens where it is and has no frame to read on in. */
+    @Test fun insideTheOpenFrameUpAndDownNeverChangesTheDay() {
+        val day = openMonth()
+        val frame = onMain { grid.layout().rows.firstOrNull { it.frame > 0 } } ?: return
+        val at = inst.uiAutomation.days()
+        val y = (at.top + (frame.bottom + frame.frame * 0.75).toFloat() * density) / height
+        drag(listOf(0.5f), listOf(0.5f), y, toY = y - 150 * density / height)
+        assertEquals(day, onMain { grid.openDay })
+        drag(listOf(0.3f), listOf(0.3f + 1.2f / 7), y)
+        assertEquals("sideways still goes on", day + 1, onMain { grid.openDay })
+    }
+
+    @Test fun twoFingersTurnTheMonthOnce() {
+        openMonth()
+        val month = onMain { grid.grid.month }
+        drag(listOf(0.7f, 0.85f), listOf(0.2f, 0.35f))
+        assertEquals(month.plusMonths(1), onMain { grid.grid.month })
+        drag(listOf(0.2f, 0.35f), listOf(0.7f, 0.85f))
+        assertEquals(month, onMain { grid.grid.month })
+    }
+
+    @Test fun theOpenDayGoesAlongFromViewToView() {
+        val day = openMonth()
+        onMain { app.show(MainView.Hours) }
+        settle()
+        assertEquals(day, onMain { app.days.openDay })
+        assertTrue(onMain { day in model.span.visibleDays })
+        onMain { app.show(MainView.Month) }
+        settle()
+        assertEquals(day, onMain { app.days.openDay })
     }
 }

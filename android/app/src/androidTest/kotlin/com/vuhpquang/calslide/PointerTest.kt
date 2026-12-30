@@ -12,6 +12,7 @@ import android.view.MotionEvent.PointerProperties
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vuhpquang.calslide.core.ColumnLayout
 import com.vuhpquang.calslide.core.PalmGuard
+import com.vuhpquang.calslide.data.MainView
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -26,7 +27,8 @@ class PointerTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val app get() = inst.targetContext.applicationContext as CalSlideApplication
     private val model get() = app.timeline
-    private var slots = false
+    private val grid get() = app.grid
+    private var view = MainView.Days
     private var sidebar: Boolean? = null
     private var width = 0f
     private var height = 0f
@@ -34,17 +36,17 @@ class PointerTest {
     @Before fun open() {
         inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, Manifest.permission.READ_CALENDAR)
         window(1600, 1000, 160)
-        slots = app.prefs.timeSlots
+        view = app.prefs.mainView
         sidebar = app.prefs.sidebar
         inst.startActivitySync(Intent(inst.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         // Without the hours and the calendars the middle of the screen is the middle of the days.
-        onMain { app.prefs.timeSlots = false; app.prefs.sidebar = false; model.selected = null; model.goToday() }
+        onMain { app.show(MainView.Days); app.prefs.sidebar = false; model.closeSummary(); model.selected = null; model.goToday() }
         settle()
     }
 
     @After fun putBack() {
         if (hovering) pen(MotionEvent.ACTION_HOVER_EXIT, 0.5f)
-        onMain { model.selected = null; app.prefs.timeSlots = slots; app.prefs.sidebar = sidebar }
+        onMain { app.days.selected = null; app.days.closeSummary(); app.show(view); app.prefs.sidebar = sidebar }
         shell("wm size reset")
         shell("wm density reset")
     }
@@ -59,10 +61,10 @@ class PointerTest {
     private fun settle(ms: Long = 1500) {
         SystemClock.sleep(ms)
         val end = SystemClock.uptimeMillis() + 15_000
-        var last = onMain { model.frame }
+        var last = onMain { app.days.frame }
         while (SystemClock.uptimeMillis() < end) {
             SystemClock.sleep(250)
-            val now = onMain { model.frame }
+            val now = onMain { app.days.frame }
             if (now == last) return
             last = now
         }
@@ -180,14 +182,15 @@ class PointerTest {
         mouse(MotionEvent.ACTION_HOVER_EXIT)
     }
 
-    @Test fun theMacsKeys() {
-        fun press(key: Int, meta: Int = 0) {
-            val now = SystemClock.uptimeMillis()
-            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-                inst.uiAutomation.injectInputEvent(KeyEvent(now, SystemClock.uptimeMillis(), action, key, 0, meta), true)
-            }
-            settle(900)
+    private fun press(key: Int, meta: Int = 0) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            inst.uiAutomation.injectInputEvent(KeyEvent(now, SystemClock.uptimeMillis(), action, key, 0, meta), true)
         }
+        settle(900)
+    }
+
+    @Test fun theMacsKeys() {
         val today = onMain { model.todayIndex }
         val start = onMain { model.span }
         press(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -215,5 +218,105 @@ class PointerTest {
         window(1600, 1000, 160)
         assertEquals(open, onMain { model.openDay })
         assertEquals("the same days as before the split", span, onMain { model.span })
+    }
+
+    // MARK: the month grid and the summary
+
+    private val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    private val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+
+    private fun openMonth() {
+        onMain { app.show(MainView.Month); grid.goToday() }
+        settle()
+    }
+
+    /** A day's date in the grid, as shares of the window. */
+    private fun tile(day: Int): Pair<Float, Float> {
+        val at = inst.uiAutomation.days()
+        return onMain {
+            val layout = grid.layout()
+            val p = layout.grid.position(day)!!
+            val c = layout.columns[p.col]
+            (at.left + (c.x + c.width / 2).toFloat()) / width to (at.top + (layout.rows[p.row].y + 14).toFloat()) / height
+        }
+    }
+
+    @Test fun aHoveringPenOpensTheTileUnderItAndClosesItWhenItLeaves() {
+        openMonth()
+        onMain { grid.close() }
+        settle()
+        val day = onMain { grid.grid.monthDays.first + 9 }
+        val (x, y) = tile(day)
+        hoverTo(x, x, y)
+        settle()
+        assertEquals(day, onMain { grid.openDay })
+        pen(MotionEvent.ACTION_HOVER_EXIT, x, y)
+        settle()
+        assertNull(onMain { grid.openDay })
+    }
+
+    @Test fun aNotchOfTheWheelIsAMonth() {
+        openMonth()
+        val month = onMain { grid.grid.month }
+        fun mouse(action: Int, setup: PointerCoords.() -> Unit = {}) = send(MotionEvent.TOOL_TYPE_MOUSE, InputDevice.SOURCE_MOUSE, action, 0.5f, 0.6f, setup)
+        mouse(MotionEvent.ACTION_HOVER_ENTER)
+        mouse(MotionEvent.ACTION_HOVER_MOVE)
+        mouse(MotionEvent.ACTION_SCROLL) { setAxisValue(MotionEvent.AXIS_VSCROLL, -1f) }
+        settle()
+        assertEquals("down is later", month.plusMonths(1), onMain { grid.grid.month })
+        repeat(2) { mouse(MotionEvent.ACTION_SCROLL) { setAxisValue(MotionEvent.AXIS_VSCROLL, 1f) } }
+        settle()
+        assertEquals(month.minusMonths(1), onMain { grid.grid.month })
+        mouse(MotionEvent.ACTION_HOVER_EXIT)
+    }
+
+    @Test fun theKeysOfTheViews() {
+        val today = onMain { model.todayIndex }
+        press(KeyEvent.KEYCODE_3, ctrl)
+        assertEquals(MainView.Month, onMain { app.prefs.mainView })
+        press(KeyEvent.KEYCODE_T)
+        press(KeyEvent.KEYCODE_DPAD_DOWN, shift)
+        assertEquals("a week later", today + 7, onMain { grid.openDay })
+        press(KeyEvent.KEYCODE_DPAD_LEFT, shift)
+        assertEquals(today + 6, onMain { grid.openDay })
+        val month = onMain { grid.grid.month }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(month.plusMonths(1), onMain { grid.grid.month })
+        press(KeyEvent.KEYCODE_2, ctrl)
+        assertEquals(MainView.Hours, onMain { app.prefs.mainView })
+        press(KeyEvent.KEYCODE_1, ctrl)
+        assertEquals(MainView.Days, onMain { app.prefs.mainView })
+    }
+
+    @Test fun theSummaryStandsBesideTheDaysAndFollowsThem() {
+        onMain { app.prefs.sidebar = true }
+        settle()
+        val whole = inst.uiAutomation.days().width()
+        val today = onMain { model.todayIndex }
+        onMain { model.showSummary() }
+        settle()
+        val days = inst.uiAutomation.days()
+        assertEquals("360 dp of its own, on the right", width - 360, days.right.toFloat(), 1f)
+        assertEquals("the calendars make way", 0, days.left)
+        assertTrue(days.width() != whole)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT, shift)
+        assertEquals(today + 1, onMain { model.summaryDay })
+        press(KeyEvent.KEYCODE_ESCAPE)
+        assertNull(onMain { model.summaryDay })
+        settle()
+        assertEquals("and come back", whole, inst.uiAutomation.days().width())
+    }
+
+    @Test fun aWindowThatShrinksKeepsTheMonthAndItsOpenDay() {
+        openMonth()
+        val day = onMain { grid.grid.monthDays.first + 9 }
+        onMain { grid.open(day) }
+        settle()
+        window(480, 1000, 160)
+        assertEquals(day, onMain { grid.openDay })
+        assertTrue("the phone's open week", onMain { grid.layout().rows.any { it.frame > 0 } })
+        window(1600, 1000, 160)
+        assertEquals(day, onMain { grid.openDay })
+        assertTrue("tiles again", onMain { grid.layout().rows.none { it.frame > 0 } })
     }
 }
