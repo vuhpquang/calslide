@@ -106,6 +106,11 @@ class GridModel(
         place(from.openDay ?: near, from.openDay)
     }
 
+    override fun arrive(day: Int) {
+        if (ready) open(day) else { ready = true; place(day, day) }
+        save()
+    }
+
     private fun place(near: Int, open: Int?) {
         halt()
         month = near

@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        app.usage.start()
+        if (savedInstanceState == null) arrive(intent)
         granted = app.provider.granted
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         bars(app.prefs.appearance == Appearance.Dark || (app.prefs.appearance == Appearance.System && night))
@@ -48,6 +50,16 @@ class MainActivity : ComponentActivity() {
                 CalSlideApp(app, granted, keys, onAccessChanged = ::checkAccess)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        arrive(intent)
+    }
+
+    /** The widget's open day was touched. Coming back through Recents replays that intent, and is no touch. */
+    private fun arrive(intent: Intent) {
+        if (intent.hasExtra(DAY) && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) app.arrive(intent.getIntExtra(DAY, 0))
     }
 
     /** Before Compose: it would spend ← and → on moving the focus. */
@@ -91,6 +103,7 @@ class MainActivity : ComponentActivity() {
         unregisterReceiver(clock)
         app.days.save()
         app.usage.onBackground()
+        app.widgets.refresh()
     }
 
     /** Access can be given or taken away in Android's settings while CalSlide is in the background. */
@@ -102,5 +115,10 @@ class MainActivity : ComponentActivity() {
         app.store.observe()
         if (changed || !app.store.ready.value || app.store.zoneChanged) app.store.refresh()
         app.days.refreshDay()
+    }
+
+    companion object {
+        /** The day to open, as `DayIndexer` counts them. */
+        const val DAY = "day"
     }
 }

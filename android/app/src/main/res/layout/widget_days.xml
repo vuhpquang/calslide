@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The days are one picture (WidgetPainter) under five touch areas; colours and sizes come from Widgets.kt. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true"
+    android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/head"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="2dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:textFontWeight="600"
+                android:textSize="16sp" />
+
+            <ImageView
+                android:id="@+id/earlier"
+                style="@style/WidgetButton"
+                android:contentDescription="Earlier"
+                android:src="@drawable/widget_earlier" />
+
+            <ImageView
+                android:id="@+id/today"
+                style="@style/WidgetButton"
+                android:contentDescription="Today"
+                android:src="@drawable/widget_today" />
+
+            <ImageView
+                android:id="@+id/later"
+                style="@style/WidgetButton"
+                android:contentDescription="Later"
+                android:src="@drawable/widget_later" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/gap"
+            android:layout_width="match_parent"
+            android:layout_height="10dp" />
+
+        <FrameLayout
+            android:id="@+id/strip"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
+            android:layout_marginBottom="10dp"
+            android:layout_weight="1"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/picture"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal">
+
+                <FrameLayout android:id="@+id/day0" style="@style/WidgetDay" />
+                <FrameLayout android:id="@+id/day1" style="@style/WidgetDay" />
+                <FrameLayout android:id="@+id/day2" style="@style/WidgetDay" />
+                <FrameLayout android:id="@+id/day3" style="@style/WidgetDay" />
+                <FrameLayout android:id="@+id/day4" style="@style/WidgetDay" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/message"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:padding="14dp"
+        android:text="Allow calendar access"
+        android:textFontWeight="600"
+        android:textSize="14sp"
+        android:visibility="gone" />
+</FrameLayout>

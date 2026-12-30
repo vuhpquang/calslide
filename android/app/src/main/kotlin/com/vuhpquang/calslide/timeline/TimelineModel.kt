@@ -105,6 +105,10 @@ class TimelineModel(
         reopen(from.openDay)
     }
 
+    override fun arrive(day: Int) {
+        if (width <= 0) taken = day to day else { reveal(day); save() }
+    }
+
     private fun reopen(day: Int?) {
         openDay = null
         openness.snap(0.0)

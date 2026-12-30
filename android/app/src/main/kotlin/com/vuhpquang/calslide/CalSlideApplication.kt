@@ -1,6 +1,10 @@
 package com.vuhpquang.calslide
 
 import android.app.Application
+import android.content.res.Configuration
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.vuhpquang.calslide.data.CalendarProvider
 import com.vuhpquang.calslide.data.CalendarStore
 import com.vuhpquang.calslide.data.HighlightBook
@@ -12,6 +16,7 @@ import com.vuhpquang.calslide.timeline.TimelineModel
 import com.vuhpquang.calslide.update.AppUpdater
 import com.vuhpquang.calslide.usage.Feature
 import com.vuhpquang.calslide.usage.Usage
+import com.vuhpquang.calslide.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +33,7 @@ class CalSlideApplication : Application() {
     /** The view that is up. */
     val days: DayModel get() = if (prefs.mainView == MainView.Month) grid else timeline
     val highlights by lazy { HighlightBook(prefs, usage::opened) }
+    val widgets by lazy { Widgets(this) }
     val updater by lazy { AppUpdater(this, prefs, scope) }
 
     /** The summary that shows stands beside the days, not over them. */
@@ -46,8 +52,18 @@ class CalSlideApplication : Application() {
         )
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        usage.start()
+    /** Goes up when something outside the app, the widget, asks for a day: whatever covers the days makes way. */
+    var arrivals by mutableIntStateOf(0)
+        private set
+
+    fun arrive(day: Int) {
+        arrivals++
+        days.arrive(day)
+    }
+
+    /** Dark or light, the font size, the language: the widget's picture has all of them in it. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        widgets.refresh()
     }
 }

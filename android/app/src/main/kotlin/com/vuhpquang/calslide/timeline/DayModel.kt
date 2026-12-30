@@ -67,6 +67,9 @@ abstract class DayModel(
     abstract fun jump(day: Int)
     abstract fun save()
 
+    /** Opens [day] for someone who comes from outside the app, which may not have been on screen yet. */
+    abstract fun arrive(day: Int)
+
     /** The other view was up until now: shows the same part of the year, with the same day open. */
     protected abstract fun take(from: DayModel)
 

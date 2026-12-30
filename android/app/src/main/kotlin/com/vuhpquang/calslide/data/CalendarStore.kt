@@ -64,7 +64,6 @@ class CalendarStore(private val provider: CalendarProvider, private val prefs: P
             var calendars = emptyList<ProviderCalendar>()
             var indexer = _data.value.indexer
             var revision = 0
-            fun shown() = calendars.filter { prefs.calendarChoices[it.info.id] ?: it.visibleInAndroid }.map { it.info.id }.toSet()
             fun publish(shown: Set<Long>) {
                 _data.value = CalendarData(++revision, indexer, calendars.map { it.info }, shown, HashMap(months))
             }
@@ -84,7 +83,7 @@ class CalendarStore(private val provider: CalendarProvider, private val prefs: P
                             fresh = HashSet()
                             refilter = true
                         }
-                        val shown = shown()
+                        val shown = shown(calendars)
                         if (refilter) {
                             refilter = false
                             raw.forEach { (m, events) -> months[m] = build(m, events, shown, indexer) }
@@ -108,6 +107,19 @@ class CalendarStore(private val provider: CalendarProvider, private val prefs: P
                 }
             }
         }
+    }
+
+    private fun shown(calendars: List<ProviderCalendar>) =
+        calendars.filter { prefs.calendarChoices[it.info.id] ?: it.visibleInAndroid }.map { it.info.id }.toSet()
+
+    /** Just [days], read now on the calling thread: the widget is drawn while the app isn't running. */
+    fun peek(days: IntRange): CalendarData {
+        val indexer = DayIndexer(ZoneId.systemDefault())
+        val calendars = provider.calendars()
+        val shown = shown(calendars)
+        val events = provider.instances(indexer.startOfDay(days.first), indexer.startOfDay(days.last + 1), indexer).filter { it.calendarId in shown }
+        val read = CalendarData.Month(EventLayout.bucket(events, days, indexer), EventLayout.overlapping(events), emptyMap())
+        return CalendarData(0, indexer, calendars.map { it.info }, shown, mapOf(YearMonth.from(indexer.date(days.first)) to read))
     }
 
     private fun build(month: YearMonth, events: List<CalEvent>, shown: Set<Long>, indexer: DayIndexer): CalendarData.Month {

@@ -34,6 +34,7 @@ enum class Feature(val id: String) {
     HighlightEditor("highlight_editor"),
     ViewDays("view_timeline"),
     ViewMonth("view_tiles"),
+    Widget("widget"),
 }
 
 /** Same id at most once per ten minutes, so sliding all day is still one event per window. */
@@ -64,7 +65,12 @@ class Usage(private val context: Context, private val prefs: Prefs, private val 
         store = store, client = ::info, send = ::post, enabled = { prefs.shareUsage }, canSend = { !debug },
     )
 
+    private var started = false
+
+    /** Once the app is on screen. The widget runs this process too, and that is no launch. */
     fun start() {
+        if (started) return
+        started = true
         scope.launch(Dispatchers.IO) {
             pulseVersionChange(store.lastVersion, BuildConfig.VERSION_NAME)?.let { (from, to) ->
                 client.track("app_updated", mapOf("from" to from, "to" to to))

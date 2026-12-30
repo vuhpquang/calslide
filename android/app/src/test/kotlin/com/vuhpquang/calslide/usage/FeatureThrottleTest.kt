@@ -16,7 +16,7 @@ class FeatureThrottleTest {
 
     /** The dashboards group by these: adding is fine, changing one is not. */
     @Test fun idsAreAFileFormat() = assertEquals(
-        listOf("day_opened", "page_navigation", "zoom", "today", "year_band", "time_slots", "calendar_filter", "event_details", "settings", "pen_hover", "keyboard_shortcuts", "day_summary", "highlight_editor", "view_timeline", "view_tiles"),
+        listOf("day_opened", "page_navigation", "zoom", "today", "year_band", "time_slots", "calendar_filter", "event_details", "settings", "pen_hover", "keyboard_shortcuts", "day_summary", "highlight_editor", "view_timeline", "view_tiles", "widget"),
         Feature.entries.map { it.id },
     )
 }

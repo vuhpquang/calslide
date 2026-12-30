@@ -71,6 +71,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -126,6 +127,15 @@ fun CalSlideApp(app: CalSlideApplication, granted: Boolean, keys: ShortcutKeys, 
     var about by rememberSaveable { mutableStateOf(false) }
     var highlights by rememberSaveable { mutableStateOf(false) }
     var calendars by rememberSaveable { mutableStateOf(false) }
+    var arrivals by rememberSaveable { mutableIntStateOf(app.arrivals) }
+    if (arrivals != app.arrivals) LaunchedEffect(app.arrivals) {
+        arrivals = app.arrivals
+        settings = false
+        about = false
+        highlights = false
+        calendars = false
+        app.days.selected = null
+    }
     val focusManager = LocalFocusManager.current
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
     val width = window.width.value.toDouble()

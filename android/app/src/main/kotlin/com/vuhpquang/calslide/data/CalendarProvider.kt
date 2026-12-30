@@ -104,13 +104,16 @@ class CalendarProvider(private val context: Context) {
         return EventDetails(notes, people.distinct(), repeats(rule))
     }
 
+    /** Where Android announces that a calendar changed. */
+    val changes: Uri get() = CalendarContract.CONTENT_URI
+
     /** Calls [onChange] on the main thread whenever a calendar app or a sync changes something. */
     fun observe(onChange: () -> Unit): () -> Unit {
         if (!granted) return {}
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = onChange()
         }
-        resolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
+        resolver.registerContentObserver(changes, true, observer)
         return { resolver.unregisterContentObserver(observer) }
     }
 
