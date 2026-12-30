@@ -22,10 +22,13 @@ class DayIndexer(val zone: ZoneId) {
         starts.getOrPut(day) { date(day).atStartOfDay(zone).toInstant().toEpochMilli() }
 
     /** The instant [hour] o'clock shows on `day`; 24 is the end of the day. */
-    fun atHour(day: Int, hour: Int): Long = when {
-        hour <= 0 -> startOfDay(day)
-        hour >= 24 -> startOfDay(day + 1)
-        else -> date(day).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+    fun atHour(day: Int, hour: Int): Long = atMinute(day, hour * 60)
+
+    /** The same for [minute]s after midnight; 1440 is the end of the day. */
+    fun atMinute(day: Int, minute: Int): Long = when {
+        minute <= 0 -> startOfDay(day)
+        minute >= 1440 -> startOfDay(day + 1)
+        else -> date(day).atTime(minute / 60, minute % 60).atZone(zone).toInstant().toEpochMilli()
     }
 
     companion object {
