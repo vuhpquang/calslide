@@ -141,7 +141,8 @@ abstract class DayModel(
     private var leaving = 0.0
 
     /** The pointer went away. Pens drop out for a few frames, also right before and after they touch. */
-    open fun pointerGone() {
+    fun pointerGone() {
+        forgetPointer()
         if (selected != null) {
             held = { pointerGone() }
             return

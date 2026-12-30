@@ -232,10 +232,7 @@ class TimelineModel(
      * takes over.
      */
     fun hover(x: Double?) {
-        if (x == null) {
-            hoverX = null
-            return pointerGone()
-        }
+        if (x == null) return pointerGone()
         if (selected != null) {
             held = { hover(x) }
             return
@@ -250,11 +247,6 @@ class TimelineModel(
         hoverX = x
         follow(x)
         kick()
-    }
-
-    override fun pointerGone() {
-        hoverX = null
-        super.pointerGone()
     }
 
     override fun forgetPointer() {
@@ -421,6 +413,7 @@ class TimelineModel(
     override fun goToday() {
         used(Feature.Today)
         val t = todayIndex
+        if (width <= 0) return arrive(t) // just switched to, not laid out yet
         val target = if (t >= span.start && t <= span.end - 1) span.aligned() else spanAround(t, days.target)
         if (kotlin.math.abs(target.start - span.start) > span.dayCount * 2) {
             place(target)
