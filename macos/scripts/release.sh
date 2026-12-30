@@ -104,6 +104,14 @@ install_app() {
     return 0
 }
 
+# The published release lives on GitHub, so this Mac keeps neither the build nor its cache (the next build starts
+# clean). Never after PUBLISH=0: that build is uploaded later.
+clean_build() {
+    step "Removing the local build"
+    rm -rf build .build || true
+    return 0
+}
+
 if [[ "$DRY_RUN" == "1" ]]; then
     # DRY_RUN=1 INSTALL=1 = preview: the owner tries this build in /Applications before deciding to release.
     if [[ "${INSTALL:-0}" == "1" ]]; then install_app; step "Preview installed (version bump reverted, nothing committed)."; fi
@@ -128,6 +136,7 @@ if [[ "$PUBLISH" == "1" ]]; then
 fi
 
 if [[ "${INSTALL:-0}" == "1" ]]; then install_app; fi
+if [[ "$PUBLISH" == "1" ]]; then clean_build; fi
 
 step "Released CalSlide $VERSION"
 if [[ "$PUBLISH" == "1" ]]; then

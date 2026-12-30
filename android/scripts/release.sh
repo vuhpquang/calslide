@@ -105,5 +105,11 @@ if [[ "$PUBLISH" != "0" ]]; then
   echo "    https://github.com/$REPO/releases/tag/$TAG"
 fi
 
+if [[ "$PUBLISH" != "0" ]]; then
+  step "Removing the local build"
+  # The published APK lives on GitHub. Never after PUBLISH=0: that APK is uploaded later.
+  rm -rf "$ANDROID_DIR/build" "$ANDROID_DIR/app/build" || true
+fi
+
 step "Released CalSlide (Android) $VERSION"
 echo "    Catalog: from the hub run  scripts/depot-publish.sh calslide-android"

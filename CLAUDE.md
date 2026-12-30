@@ -159,6 +159,8 @@ INSTALL=1 scripts/release.sh X.Y.Z /abs/path/notes.md      # bump, test, build, 
 PUBLISH=0 INSTALL=1 scripts/release.sh X.Y.Z /abs/notes.md # office: commit + tag locally only
 ```
 
+Once published, both release scripts (Mac, Android) delete their build folders; not with `PUBLISH=0`.
+
 Then from the hub: the **first** catalog publish is `scripts/depot-publish.sh calslide --meta` (creates the
 app in the App Depot catalog from `docs/app-depot-apps.json`), then `scripts/depot-publish.sh calslide` after
 each release (must print `published`), and bump the pointer
