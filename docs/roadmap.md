@@ -18,18 +18,16 @@ another app's data.
   (checked on a debug build: relaunched open, hidden and shown again).
 - ~~`⌘+` / `⌘=`~~ — work: checked on a debug build with key events sent to its own window, plus tests.
 - ~~Calendar access granted in System Settings while the app runs~~ — covered by tests on a made-up source and by
-  reading the code; the real switch is in the list below.
+  reading the code.
 - **Open in Calendar** sent the wrong identifier, and no date for a repeating event. 0.4.1 builds the same link
-  EventKit makes (`CalSlideCore/CalendarAppLink`, macOS 27.3); not yet tried on a real event.
+  EventKit makes (`CalSlideCore/CalendarAppLink`, macOS 27.3).
 - The 0.2.0 leftovers (done-task patch, feed re-reads, full refetch, zone/locale restart, the ZenTask
   toggle race, URL-unsafe ids) were fixed in 0.3.0.
 
-### Still to try by hand (needs the owner)
+### Tried by the owner
 
-- Slide, zoom and swipe on a trackpad and on a Logitech mouse, with time slots on too (the zoom now starts after
-  the hour column).
-- **Open in Calendar** on a real event: a single one, one of a repeating series, an all-day one.
-- Turn CalSlide off and on in System Settings → Privacy & Security → Calendars while it runs.
+On the Mac and on the Galaxy Tab, 2026-12-30: no problem reported. The owner didn't name the cases, so if one of these comes
+up, it was not confirmed one by one: Open in Calendar on a repeating or all-day event, calendar access switched while running.
 
 ## Next phase — owner's requests (2026-11-30)
 
@@ -49,5 +47,4 @@ another app's data.
   days, month grid with the View button, the tablet versions, widget. Accent colour choice: built 2026-12-30, in the next release. Worth asking for: a side agenda on tablets.
   To try by hand on a real phone: the slide's feel and haptics (since 2026-12-30 it goes on from the open day), a pinch, Open in Calendar on a synced event, an
   update installed from inside the app.
-  0.2.0 added tablets, S Pen, mouse, trackpad and keyboard. To try on the Galaxy Tab: hovering the S Pen with the hand
-  resting on the screen, how smooth a month of time slots is at 90 Hz (only measured on an emulator), DeX windows.
+  0.2.0 added tablets, S Pen, mouse, trackpad and keyboard; the owner has tried it on the Galaxy Tab (2026-12-30).
