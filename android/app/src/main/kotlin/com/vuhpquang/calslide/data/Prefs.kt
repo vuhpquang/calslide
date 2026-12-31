@@ -9,6 +9,7 @@ import com.vuhpquang.calslide.core.AccentChoice
 import com.vuhpquang.calslide.core.Highlight
 import com.vuhpquang.calslide.core.Highlights
 import com.vuhpquang.calslide.core.HourRange
+import com.vuhpquang.calslide.core.TodayStyle
 import com.vuhpquang.calslide.core.WorkingTime
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -47,6 +48,10 @@ class Prefs(context: Context) {
             if (v != MainView.Month) timeSlots = v == MainView.Hours
         }
     var yearBand by flag("yearBand", true)
+    var todayBorder by flag("today.border", true)
+    var todayBackground by flag("today.background", true)
+    var todayBadge by flag("today.badge", true)
+    val todayStyle: TodayStyle get() = TodayStyle(todayBorder, todayBackground, todayBadge)
     var shadeDaysOff by flag("shadeDaysOff", true)
     var shadeOffHours by flag("shadeOffHours", true)
     var autoCheck by flag("updates.autoCheck", true)

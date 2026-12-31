@@ -229,7 +229,7 @@ fun TimelineCanvas(
             }
             val state = FrameState(
                 data, marks, columns, span, model.openDay, model.focusDay, model.openProgress, model.scroll, model.todayIndex, now,
-                prefs.timeSlots, prefs.hours, prefs.workingTime, prefs.shadeDaysOff, prefs.shadeOffHours, bottomInset,
+                prefs.timeSlots, prefs.hours, prefs.workingTime, prefs.shadeDaysOff, prefs.shadeOffHours, prefs.todayStyle, bottomInset,
             )
             drawIntoCanvas { renderer.draw(it.nativeCanvas, state, size.width, size.height, pillRows.value.toFloat(), rows.value.toFloat()) }
             model.maxScroll = renderer.maxScroll

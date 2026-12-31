@@ -87,6 +87,14 @@ class Palette private constructor(
         strengths.map { mix(highlight(color), base, it) }.firstOrNull { Contrast.ratio(secondary, it) >= 4.5 } ?: base
     }
 
+    private val dates = HashMap<HighlightColor?, Int>()
+
+    /** Today's date without its badge: the accent, made to read on every ground today can have under [highlight]'s tint. */
+    fun todayText(highlight: HighlightColor?): Int = dates.getOrPut(highlight) {
+        listOf(canvas, card, off, todayWash, todayCard, mix(off, todayWash, 0.5f), mix(off, todayCard, 0.5f))
+            .fold(accentText) { color, ground -> Contrast.reach(4.5, color, tint(highlight, ground), lighter = dark) }
+    }
+
     /** The ground of a highlight's label. */
     fun pill(color: HighlightColor, base: Int = canvas): Int = mix(highlight(color), base, if (dark) 0.34f else 0.2f)
 

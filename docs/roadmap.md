@@ -43,7 +43,7 @@ up, it was not confirmed one by one: Open in Calendar on a repeating or all-day 
 - **Android** (`android/`, first version 0.1.0; spec `docs/superpowers/specs/2026-12-29-calslide-android-design.md`).
   Built 2026-12-30, in the next release: accent colour, and the owner's picks from the canvas
   https://claude.ai/artifact/JHXBoRWbttNE9x8VwehcUG: day summary, highlighted days, the month grid with the View button, the
-  tablet versions and the home screen widget. Not there, compared with the Mac: today's look as options.
+  tablet versions and the home screen widget. Today's look as options (Border, Background, Date badge): 0.5.0.
   To try by hand on a real phone: the slide's feel and haptics (since 2026-12-30 it goes on from the open day), a pinch, Open in Calendar on a synced event, an
   update installed from inside the app. New: the same slide in the month grid (days sideways, weeks up and down), and the
   widget on the phone's own launcher (its cells and corners differ from the emulator's).

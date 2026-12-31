@@ -203,6 +203,9 @@ Then from the hub `scripts/depot-publish.sh calslide-android` (first time with `
 - `timeline/DayModel` is what the two views share (open day, summary, selection, a pointer's hold); `TimelineModel` and
   `GridModel` move their own geometry, `app.days` is the one on screen and `app.show(view)` hands the open day over.
   `DayPainter` is the drawing they share with the widget (`WidgetPainter`): change an event's or a highlight's look there.
+- Today's look is `Prefs.todayStyle` (`core/TodayStyle`; keys `today.border`, `today.background`, `today.badge`). Three painters
+  draw today: `TimelineRenderer`, `MonthRenderer` and `WidgetPainter`; `TodayStyleTest` draws each with every
+  combination and looks at the pixels.
 - The view is stored as `timeSlots` (as before) plus `monthView`; read and write `Prefs.mainView` only.
 - Highlights live in `Prefs.highlights`; the UI goes through `data/HighlightBook` (draft, undo). The days read
   `HighlightBook.shown`, so a draft shows before it is saved.

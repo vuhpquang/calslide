@@ -12,6 +12,7 @@ import com.vuhpquang.calslide.core.HourRange
 import com.vuhpquang.calslide.core.SlideStyle
 import com.vuhpquang.calslide.core.TimeSpan
 import com.vuhpquang.calslide.core.TimedFrame
+import com.vuhpquang.calslide.core.TodayStyle
 import com.vuhpquang.calslide.core.WorkingTime
 import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.ui.theme.Palette
@@ -39,6 +40,9 @@ object Metrics {
     const val EVENT_RADIUS = 6f
     const val MIN_BLOCK = 17f
     const val DENSITY_BAR = 96f
+    const val TODAY_BORDER = 1.75f
+    /** From this width on a day has room for its border (the Mac's `compactMin`). */
+    const val TODAY_MIN = 15f
 }
 
 /** Everything one frame depends on. */
@@ -58,6 +62,7 @@ class FrameState(
     val working: WorkingTime,
     val shadeDaysOff: Boolean,
     val shadeOffHours: Boolean,
+    val todayStyle: TodayStyle,
     val bottomInset: Float,
 )
 
@@ -122,6 +127,7 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
 
         for (c in s.columns) background(canvas, s, c, densityZoom, hourTop, hourBottom, heightPx)
         if (!densityZoom || s.openness > 0) for (c in s.columns) card(canvas, s, c, heightPx, hourTop, hourBottom)
+        if (s.todayStyle.border) todayOutline(canvas, s, heightPx)
         if (s.timeSlots) hourLines(canvas, s, hourTop, hourBottom, widthPx - gutter)
 
         header(canvas, s, header, densityZoom)
@@ -157,13 +163,13 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
         val right = (c.right * density).toFloat()
         val isOff = !s.working.isWorkDay(info(s.data, c.day).dow)
         val tint = s.highlights.tint(c.day)
-        val isToday = c.day == s.today && !densityZoom
-        if (tint != null || isToday) {
-            fill.color = ground(tint, isToday, isOff = false)
+        val shaded = c.day == s.today && s.todayStyle.background && !densityZoom
+        if (tint != null || shaded) {
+            fill.color = ground(tint, shaded, isOff = false)
             canvas.drawRect(x, 0f, right, height, fill)
         }
         if (!densityZoom) {
-            val off = ground(tint, isToday, isOff = true)
+            val off = ground(tint, shaded, isOff = true)
             if (isOff && s.shadeDaysOff) {
                 fill.color = off
                 canvas.drawRect(x, 0f, right, height, fill)
@@ -204,12 +210,13 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
         val bottom = height - s.bottomInset - inset
         val alpha = (share * 255).toInt()
         val tint = s.highlights.tint(c.day)
-        val surface = if (c.day == s.today) palette.todayCard else palette.card
-        fill.color = ground(tint, c.day == s.today, isOff = false, card = true)
+        val shaded = c.day == s.today && s.todayStyle.background
+        val surface = if (shaded) palette.todayCard else palette.card
+        fill.color = ground(tint, shaded, isOff = false, card = true)
         fill.alpha = alpha
         canvas.drawRoundRect(x, inset, right, bottom, radius, radius, fill)
         if (s.timeSlots && s.shadeOffHours && s.working.isWorkDay(info(s.data, c.day).dow)) {
-            fill.color = palette.tint(tint, if (c.day == s.today) Palette.mix(palette.off, surface, 0.5f) else palette.off)
+            fill.color = palette.tint(tint, if (shaded) Palette.mix(palette.off, surface, 0.5f) else palette.off)
             fill.alpha = alpha
             clip.rewind()
             clip.addRoundRect(x, inset, right, bottom, radius, radius, Path.Direction.CW)
@@ -218,12 +225,23 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
             offHours(canvas, s, x, right, headerDp * density, bottom, hourTop, hourBottom)
             canvas.restore()
         }
-        stroke.color = if (c.day == s.today) palette.accent else palette.tertiary
-        stroke.alpha = if (c.day == s.today) alpha else alpha / 2
-        stroke.strokeWidth = (if (c.day == s.today) 1.75f else 1f) * density
+        fill.alpha = 255
+        if (c.day == s.today && s.todayStyle.border) return // its own outline takes the card's place
+        stroke.color = palette.tertiary
+        stroke.alpha = alpha / 2
+        stroke.strokeWidth = density
         canvas.drawRoundRect(x, inset, right, bottom, radius, radius, stroke)
         stroke.alpha = 255
-        fill.alpha = 255
+    }
+
+    private fun todayOutline(canvas: Canvas, s: FrameState, height: Float) {
+        val c = s.columns.firstOrNull { it.day == s.today } ?: return
+        // Fades out over the last few dp, or it would blink while a slide squeezes the day.
+        val alpha = (1 - (Metrics.TODAY_MIN - c.width) / 3).coerceIn(0.0, 1.0).toFloat()
+        if (alpha == 0f) return
+        val inset = Metrics.CARD_INSET * density
+        val radius = min(Metrics.CARD_RADIUS, c.width.toFloat() / 3) * density
+        todayBorder(canvas, (c.x * density).toFloat() + inset, inset, (c.right * density).toFloat() - inset, height - s.bottomInset - inset, radius, alpha)
     }
 
     // MARK: header
@@ -251,24 +269,24 @@ class TimelineRenderer(density: Float, fontScale: Float, palette: Palette, local
                     canvas.label(cut(name, w - (14 + button * BUTTON_ROOM) * d, weekday), left, center(weekday, nameLine - 2 * d), weekday)
                     if (button > 0) summaryIcon(canvas, x + w - 26 * d, header * 0.52f, button)
                     val numberWidth = date.measureText(i.number)
-                    if (isToday) {
+                    if (isToday && s.todayStyle.badge) {
                         fill.color = palette.accent
                         val r = 8 * d
                         canvas.drawRoundRect(left - 5 * d, numberLine - 12 * d * scale, left + numberWidth + 5 * d, numberLine + 12 * d * scale, r, r, fill)
                     }
-                    date.color = if (isToday) palette.onAccent else palette.text
+                    date.color = if (isToday) todayNumber(s.todayStyle, s.highlights.tint(c.day)) else palette.text
                     canvas.label(i.number, left, center(date, numberLine), date)
                 }
                 c.width >= 15 -> {
                     canvas.label(i.narrow, mid - weekday.measureText(i.narrow) / 2, center(weekday, nameLine), weekday)
                     val number = if (dateSmall.measureText("00") + 3 * d <= w) dateSmall else dateTight
                     val nw = number.measureText(i.number)
-                    if (isToday) {
+                    if (isToday && s.todayStyle.badge) {
                         fill.color = palette.accent
                         val half = min(w / 2 - 0.5f * d, max(nw / 2 + 4 * d, 11 * d))
                         canvas.drawRoundRect(mid - half, numberLine - 11 * d * scale, mid + half, numberLine + 11 * d * scale, 7 * d, 7 * d, fill)
                     }
-                    number.color = if (isToday) palette.onAccent else palette.text
+                    number.color = if (isToday) todayNumber(s.todayStyle, s.highlights.tint(c.day)) else palette.text
                     canvas.label(i.number, mid - nw / 2, center(number, numberLine), number)
                 }
                 else -> {

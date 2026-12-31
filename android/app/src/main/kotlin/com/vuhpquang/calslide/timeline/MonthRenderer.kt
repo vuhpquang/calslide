@@ -9,6 +9,7 @@ import com.vuhpquang.calslide.core.GridLayout
 import com.vuhpquang.calslide.core.HighlightIndex
 import com.vuhpquang.calslide.core.HighlightRows
 import com.vuhpquang.calslide.core.TileFocus
+import com.vuhpquang.calslide.core.TodayStyle
 import com.vuhpquang.calslide.core.WeekRow
 import com.vuhpquang.calslide.core.WorkingTime
 import com.vuhpquang.calslide.data.CalendarData
@@ -34,6 +35,7 @@ class GridState(
     val today: Int,
     val working: WorkingTime,
     val shadeDaysOff: Boolean,
+    val todayStyle: TodayStyle,
 )
 
 /** Draws the month: the phone's even weeks with the open day's frame, and the tablet's tiles. */
@@ -82,7 +84,7 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
         lines(canvas, s, widthPx)
         if (s.tiles) for ((r, week) in s.layout.rows.withIndex()) cards(canvas, s, r, week)
         else for ((r, week) in s.layout.rows.withIndex()) if (week.frame > 1) frame(canvas, s, r, week, widthPx)
-        todayOutline(canvas, s)
+        if (s.todayStyle.border) todayOutline(canvas, s)
         for ((r, week) in s.layout.rows.withIndex()) week(canvas, s, r, week, regions, labels)
         if (!s.tiles) agenda(canvas, s, widthPx, regions, labels)
         canvas.restore()
@@ -98,7 +100,7 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
 
     private fun isOff(s: GridState, day: Int) = s.shadeDaysOff && !s.working.isWorkDay(info(s.data, day).dow)
 
-    private fun ground(s: GridState, day: Int, card: Boolean = false) = ground(s.highlights.tint(day), day == s.today, isOff(s, day), card)
+    private fun ground(s: GridState, day: Int, card: Boolean = false) = ground(s.highlights.tint(day), day == s.today && s.todayStyle.background, isOff(s, day), card)
 
     private fun ground(canvas: Canvas, s: GridState, r: Int, week: WeekRow) {
         val y = (week.y * density).toFloat()
@@ -150,9 +152,10 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
             fill.alpha = (share * 255).toInt()
             canvas.drawRoundRect(x, y, right, bottom, radius, radius, fill)
             fill.alpha = 255
-            stroke.color = if (day == s.today) palette.accent else palette.tertiary
-            stroke.alpha = (share * if (day == s.today) 255 else 127).toInt()
-            stroke.strokeWidth = (if (day == s.today) 1.75f else 1f) * density
+            if (day == s.today && s.todayStyle.border) continue // its own outline takes the card's place
+            stroke.color = palette.tertiary
+            stroke.alpha = (share * 127).toInt()
+            stroke.strokeWidth = density
             canvas.drawRoundRect(x, y, right, bottom, radius, radius, stroke)
             stroke.alpha = 255
         }
@@ -195,19 +198,17 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
         stroke.alpha = 255
     }
 
-    /** Today keeps the accent's outline while another day is open. */
+    /** Round today, except where the open day's frame already goes round it. */
     private fun todayOutline(canvas: Canvas, s: GridState) {
         val at = s.layout.grid.position(s.today) ?: return
-        if (if (s.tiles) cardShare(s, at.row, at.col) > 0.05f else s.openDay == s.today) return
+        if (!s.tiles && s.openDay == s.today) return
         val column = s.layout.columns[at.col]
         val week = s.layout.rows[at.row]
         val inset = Metrics.CARD_INSET * density
         val radius = min(Metrics.CARD_RADIUS, column.width.toFloat() / 3) * density
-        stroke.color = palette.accent
-        stroke.strokeWidth = 1.75f * density
-        canvas.drawRoundRect(
-            (column.x * density).toFloat() + inset, (week.y * density).toFloat() + inset,
-            (column.right * density).toFloat() - inset, (week.bottom * density).toFloat() - inset, radius, radius, stroke,
+        todayBorder(
+            canvas, (column.x * density).toFloat() + inset, (week.y * density).toFloat() + inset,
+            (column.right * density).toFloat() - inset, (week.bottom * density).toFloat() - inset, radius,
         )
     }
 
@@ -291,12 +292,12 @@ class MonthRenderer(density: Float, fontScale: Float, palette: Palette, locale: 
         val nw = number.measureText(i.number)
         val left = if (wide) x + 10 * d else x + (w - nw) / 2
         val middle = y + 15 * d * textScale
-        if (day == s.today) {
+        if (day == s.today && s.todayStyle.badge) {
             fill.color = palette.accent
             val half = if (wide) nw / 2 + 5 * d else min(w / 2 - 0.5f * d, max(nw / 2 + 4 * d, 11 * d))
             canvas.drawRoundRect(left + nw / 2 - half, middle - 11 * d * textScale, left + nw / 2 + half, middle + 11 * d * textScale, 7 * d, 7 * d, fill)
         }
-        number.color = if (day == s.today) palette.onAccent else if (day in s.layout.grid.monthDays) palette.text else palette.tertiary
+        number.color = if (day == s.today) todayNumber(s.todayStyle, s.highlights.tint(day)) else if (day in s.layout.grid.monthDays) palette.text else palette.tertiary
         canvas.label(i.number, left, center(number, middle), number)
         if (wide && i.isFirst) canvas.label(i.month, left + nw + 8 * d, center(monthName, middle), monthName)
         if (hidden > 0 && w > 70 * d * textScale) {

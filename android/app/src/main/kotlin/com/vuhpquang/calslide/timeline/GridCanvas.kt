@@ -189,7 +189,7 @@ fun GridCanvas(
             val layout = model.layout()
             val state = GridState(
                 data, marks, layout, tiles, model.openDay, model.focus, model.openProgress, model.turning, model.scroll, model.todayIndex,
-                prefs.workingTime, prefs.shadeDaysOff,
+                prefs.workingTime, prefs.shadeDaysOff, prefs.todayStyle,
             )
             drawIntoCanvas { renderer.draw(it.nativeCanvas, state, size.width, size.height) }
             model.maxScroll = renderer.maxScroll

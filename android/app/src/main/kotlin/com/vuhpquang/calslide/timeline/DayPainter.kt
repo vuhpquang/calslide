@@ -11,6 +11,7 @@ import androidx.core.graphics.PathParser
 import com.vuhpquang.calslide.core.CalEvent
 import com.vuhpquang.calslide.core.Highlight
 import com.vuhpquang.calslide.core.HighlightColor
+import com.vuhpquang.calslide.core.TodayStyle
 import com.vuhpquang.calslide.data.CalendarData
 import com.vuhpquang.calslide.ui.AppIcons
 import com.vuhpquang.calslide.ui.theme.Palette
@@ -143,14 +144,26 @@ abstract class DayPainter(
     protected fun Canvas.label(s: String, x: Float, baseline: Float, paint: Paint) = drawText(s, x, baseline, paint)
     protected fun center(paint: Paint, y: Float) = y - (paint.ascent() + paint.descent()) / 2
 
-    /** The ground of a day: a day off or today shaded, and a highlight's tint over either. On the open [card] only today and the tint show. */
-    protected fun ground(tint: HighlightColor?, isToday: Boolean, isOff: Boolean, card: Boolean = false): Int = palette.tint(
+    /** Today's number: on its badge, or in the accent on the day's own ground. */
+    protected fun todayNumber(style: TodayStyle, tint: HighlightColor?): Int = if (style.badge) palette.onAccent else palette.todayText(tint)
+
+    /** The outline round today, whether it is open or not. */
+    protected fun todayBorder(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float, alpha: Float = 1f) {
+        stroke.color = palette.accent
+        stroke.alpha = (alpha * 255).toInt()
+        stroke.strokeWidth = Metrics.TODAY_BORDER * density
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, stroke)
+        stroke.alpha = 255
+    }
+
+    /** The ground of a day: a day off or [shaded] today, and a highlight's tint over either. On the open [card] only today and the tint show. */
+    protected fun ground(tint: HighlightColor?, shaded: Boolean, isOff: Boolean, card: Boolean = false): Int = palette.tint(
         tint,
         when {
-            card -> if (isToday) palette.todayCard else palette.card
-            isOff && isToday -> Palette.mix(palette.off, palette.todayWash, 0.5f)
+            card -> if (shaded) palette.todayCard else palette.card
+            isOff && shaded -> Palette.mix(palette.off, palette.todayWash, 0.5f)
             isOff -> palette.off
-            else -> if (isToday) palette.todayWash else palette.canvas
+            else -> if (shaded) palette.todayWash else palette.canvas
         },
     )
 

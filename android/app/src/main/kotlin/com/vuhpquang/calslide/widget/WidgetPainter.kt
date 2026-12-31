@@ -8,6 +8,7 @@ import com.vuhpquang.calslide.core.CalEvent
 import com.vuhpquang.calslide.core.EventLayout
 import com.vuhpquang.calslide.core.Highlight
 import com.vuhpquang.calslide.core.HighlightIndex
+import com.vuhpquang.calslide.core.TodayStyle
 import com.vuhpquang.calslide.core.WidgetDays
 import com.vuhpquang.calslide.core.WidgetList
 import com.vuhpquang.calslide.core.WorkingTime
@@ -25,6 +26,7 @@ import kotlin.math.roundToInt
 /** What every widget shows at the moment it is drawn. */
 class WidgetContent(
     val data: CalendarData, val highlights: HighlightIndex, val today: Int, val now: Long, val working: WorkingTime, val shadeDaysOff: Boolean,
+    val todayStyle: TodayStyle,
 ) {
     fun isOver(e: CalEvent) = e.end <= now && e.start < now
 }
@@ -35,6 +37,7 @@ class WidgetPainter(
 ) : DayPainter(density, fontScale, palette, locale, is24Hour) {
     private val data = content.data
     private val today = content.today
+    private val style = content.todayStyle
     private val name = paint(14f, palette.text, bold = true)
     private val badge = paint(17f, palette.text, bold = true, tabular = true)
 
@@ -63,19 +66,22 @@ class WidgetPainter(
         stroke.strokeWidth = 1f
         for (day in days.range) {
             val off = content.shadeDaysOff && !content.working.isWorkDay(info(data, day).dow)
-            fill.color = ground(content.highlights.tint(day), day == today && day != open, off)
+            fill.color = ground(content.highlights.tint(day), day == today && day != open && style.background, off)
             canvas.drawRect(left(day), 0f, right(day), h, fill)
             if (day != days.first && day != open && day - 1 != open) canvas.drawLine(left(day), 0f, left(day), h, stroke)
         }
         val inset = Metrics.CARD_INSET * d
         val card = RectF(left(open) + inset, inset, right(open) - inset, h - inset)
-        fill.color = ground(content.highlights.tint(open), open == today, isOff = false, card = true)
+        fill.color = ground(content.highlights.tint(open), open == today && style.background, isOff = false, card = true)
         canvas.drawRoundRect(card, 12 * d, 12 * d, fill)
-        stroke.color = if (open == today) palette.accent else palette.tertiary
-        stroke.alpha = if (open == today) 255 else 127
-        stroke.strokeWidth = (if (open == today) 1.75f else 1f) * d
-        canvas.drawRoundRect(card, 12 * d, 12 * d, stroke)
-        stroke.alpha = 255
+        if (style.border && today in days.range) todayBorder(canvas, left(today) + inset, inset, right(today) - inset, h - inset, 12 * d)
+        if (open != today || !style.border) {
+            stroke.color = palette.tertiary
+            stroke.alpha = 127
+            stroke.strokeWidth = d
+            canvas.drawRoundRect(card, 12 * d, 12 * d, stroke)
+            stroke.alpha = 255
+        }
 
         for (day in days.range) if (day == open) openHeader(canvas, day, left(day), right(day)) else closedHeader(canvas, day, left(day), right(day))
 
@@ -113,11 +119,11 @@ class WidgetPainter(
         val d = density * textScale
         val number = info(data, day).number
         val box = RectF(left + 8 * density, 8 * density, left + 8 * density + 30 * d, 8 * density + 24 * d)
-        if (day == today) {
+        if (day == today && style.badge) {
             fill.color = palette.accent
             canvas.drawRoundRect(box, 8 * density, 8 * density, fill)
         }
-        badge.color = if (day == today) palette.onAccent else palette.text
+        badge.color = if (day == today) todayNumber(style, content.highlights.tint(day)) else palette.text
         canvas.label(number, box.centerX() - badge.measureText(number) / 2, center(badge, box.centerY()), badge)
         val room = right - box.right - 14 * density
         val i = info(data, day)
@@ -131,11 +137,11 @@ class WidgetPainter(
         val letter = if (sparse.measureText(i.short) + 8 * density <= right - left && right - left > 48 * d) i.short else i.narrow
         canvas.label(letter, x - sparse.measureText(letter) / 2, center(sparse, 12 * d), sparse)
         val nw = bar.measureText(i.number)
-        if (day == today) {
+        if (day == today && style.badge) {
             fill.color = palette.accent
             canvas.drawRoundRect(x - nw / 2 - 5 * density, 18 * d, x + nw / 2 + 5 * density, 36 * d, 6 * density, 6 * density, fill)
         }
-        bar.color = if (day == today) palette.onAccent else palette.text
+        bar.color = if (day == today) todayNumber(style, content.highlights.tint(day)) else palette.text
         canvas.label(i.number, x - nw / 2, center(bar, 27 * d), bar)
         bar.color = palette.text
     }
@@ -187,10 +193,12 @@ class WidgetPainter(
         canvas.label(i.short, 4 * d, center(name, middle), name)
         val nw = badge.measureText(i.number)
         val x = 4 * d + name.measureText(i.short) + 8 * d
-        fill.color = palette.accent
-        canvas.drawRoundRect(x, middle - 11 * ts * d, x + nw + 12 * d, middle + 11 * ts * d, 8 * d, 8 * d, fill)
-        badge.color = palette.onAccent
-        canvas.label(i.number, x + 6 * d, center(badge, middle), badge)
+        if (style.badge) {
+            fill.color = palette.accent
+            canvas.drawRoundRect(x, middle - 11 * ts * d, x + nw + 12 * d, middle + 11 * ts * d, 8 * d, 8 * d, fill)
+        }
+        badge.color = todayNumber(style, tint = null)
+        canvas.label(i.number, if (style.badge) x + 6 * d else x, center(badge, middle), badge)
 
         val top = 32 * ts * d
         val row = 36 * ts * d

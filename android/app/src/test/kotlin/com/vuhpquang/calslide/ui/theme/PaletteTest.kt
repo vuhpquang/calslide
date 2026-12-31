@@ -65,6 +65,12 @@ class PaletteTest {
         }
     }
 
+    /** Without its badge today's date is written in the accent, on whatever ground today has. */
+    @Test fun todaysDateReadsWithoutItsBadge() = each { name, p ->
+        val grounds = listOf(p.canvas, p.card, p.off, p.todayWash, p.todayCard, Palette.mix(p.off, p.todayWash, 0.5f), Palette.mix(p.off, p.todayCard, 0.5f))
+        for (c in HighlightColor.entries + null) for (g in grounds) atLeast(4.5, "$name date, highlight $c", p.todayText(c), p.tint(c, g))
+    }
+
     /** Whatever the owner picks: every hue, pale to vivid, dark to bright. */
     @Test fun theSnackbarsButtonReads() = each { name, p ->
         atLeast(4.5, "$name: undo on a snackbar", p.inverseAccent, p.inverse)
@@ -83,6 +89,7 @@ class PaletteTest {
             atLeast(4.5, name, p.onAccentText, p.accentText)
             atLeast(4.5, "$name secondary", p.secondary, p.todayCard)
             atLeast(4.5, "$name tertiary", p.tertiary, p.todayCard)
+            atLeast(4.5, "$name date", p.todayText(null), p.todayCard)
         }
     }
 

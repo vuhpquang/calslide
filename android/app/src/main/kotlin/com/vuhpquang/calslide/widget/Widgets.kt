@@ -79,7 +79,7 @@ class Widgets(private val app: CalSlideApplication) {
         val contents = HashMap<IntRange, WidgetContent>()
         fun content(days: IntRange) = contents.getOrPut(days) {
             val data = app.store.peek(days)
-            WidgetContent(data, HighlightIndex(app.prefs.highlights, data.indexer), today, System.currentTimeMillis(), app.prefs.workingTime, app.prefs.shadeDaysOff)
+            WidgetContent(data, HighlightIndex(app.prefs.highlights, data.indexer), today, System.currentTimeMillis(), app.prefs.workingTime, app.prefs.shadeDaysOff, app.prefs.todayStyle)
         }
         for (id in ids) {
             if (!app.provider.granted) {

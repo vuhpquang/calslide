@@ -418,7 +418,11 @@ tertiary text on it is raised to 4.5:1 where a very light or very dark accent ne
   exactly the day it landed on; on the open day it opens an event's details, or closes the day from its empty space. A
   finger that rests changes nothing. The dates (or two fingers) pan; pinch zooms; up and down scrolls the open day. A
   light tick marks each new day. The day stays open when the finger lifts.
-- **Today:** background, border and badge, always on; the open card keeps today's background as on the Mac.
+- **Today** (Settings → Today: Border, Background, Date badge; each on by default and combinable, as on the Mac, §5): the
+  border (accent, 1.75 dp) runs around today's column or tile whether it is open or not, and fades out under 15 dp of
+  width; the open card keeps today's background. Without the badge the date is `Palette.todayText`, the accent read at
+  4.5:1 on every ground a day can have. The narrow header's tick, the year band's mark and the open day's frame in the
+  phone's month don't depend on the switches. The widget follows them.
 - **Hours' column (time slots):** its own column, events never run under it. The now label drops AM/PM.
 - **View** (canvas https://claude.ai/artifact/JHXBoRWbttNE9x8VwehcUG, picked 2026-12-30, as is everything down to the widget):
   Days, Hours, Month. On a phone one button wears the icon of the view in use and opens a menu of icon + name, the

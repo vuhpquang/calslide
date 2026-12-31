@@ -95,6 +95,11 @@ fun SettingsScreen(app: CalSlideApplication, onHighlights: () -> Unit, onAbout: 
             HoursPick("Time slots from", prefs.hours.startOptions, prefs.hours.start) { prefs.hours = prefs.hours.withStart(it) }
             HoursPick("Time slots to", prefs.hours.endOptions, prefs.hours.end) { prefs.hours = prefs.hours.withEnd(it) }
         }
+        Section("Today") {
+            Toggle("Border", prefs.todayBorder) { prefs.todayBorder = it }
+            Toggle("Background", prefs.todayBackground) { prefs.todayBackground = it }
+            Toggle("Date badge", prefs.todayBadge) { prefs.todayBadge = it }
+        }
         Section("Working time") {
             WorkDays(prefs.workingTime) { prefs.workingTime = it }
             val w = prefs.workingTime
