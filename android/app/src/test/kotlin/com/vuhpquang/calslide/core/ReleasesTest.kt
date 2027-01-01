@@ -29,6 +29,8 @@ class ReleasesTest {
         assertEquals(1, Releases.compareVersions("0.10.0", "0.9.9"))
         assertEquals(0, Releases.compareVersions("1.0.0", "1.0"))
         assertEquals(-1, Releases.compareVersions("0.1.0", "0.1.1"))
+        assertEquals(1, Releases.compareVersions("1.0.0", "0.5.0"))
+        assertEquals(1, Releases.compareVersions("1.0.0", "0.99.99"))
     }
 
     /** Anyone can send an invite: a link must not pass for a meeting host it doesn't open. */
