@@ -86,4 +86,4 @@ CALSLIDE_FIXTURES=1 swift run CalSlide     # run on made-up calendars
 Made by Ha Phung Quang Vu · [vuhpquang.com](https://vuhpquang.com) ·
 [GitHub](https://github.com/vuhpquang) · [LinkedIn](https://www.linkedin.com/in/vuhpquang/)
 
-© 2026 Ha Phung Quang Vu · MIT License
+© 2026–2027 Ha Phung Quang Vu · MIT License
