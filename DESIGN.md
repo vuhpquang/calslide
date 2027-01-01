@@ -411,6 +411,7 @@ tertiary text on it is raised to 4.5:1 where a very light or very dark accent ne
 | `Metrics` (dp) | header 56 · hours' column ≥ 40 · all-day row 24 (bar 21, max 3 rows) · row 24 · agenda row 52 · tick 5 · stripe 3 · card inset 1.5, radius 14 · event radius 6 · smallest block 17 |
 |---|---|
 
+- **Title:** without room it shortens before it is cut: "Dec 2026" in the month grid, "Dec – Jan 2027" at New Year.
 - **Type:** Roboto through the theme, canvas text in sp (11 to 13, dates 20). Everything that holds text grows with the
   font size; checked at 1.5.
 - **Touch:** only a slide moves through the days: it goes on from the open day, by how far the finger moves and never by

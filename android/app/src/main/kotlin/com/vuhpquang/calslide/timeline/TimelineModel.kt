@@ -65,7 +65,7 @@ class TimelineModel(
     override val visibleDays: IntRange get() = span.visibleDays
     override val from: Double get() = span.start
     override val until: Double get() = span.end
-    override fun title(indexer: DayIndexer, locale: Locale): String = SpanTitle.make(span, indexer, locale, openDay)
+    override fun title(indexer: DayIndexer, locale: Locale, short: Boolean): String = SpanTitle.make(span, indexer, locale, openDay, short)
 
     // MARK: size and saved state
 

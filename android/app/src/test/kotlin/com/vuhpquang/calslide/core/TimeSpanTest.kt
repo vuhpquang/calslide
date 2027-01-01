@@ -51,6 +51,14 @@ class TimeSpanTest {
         assertEquals("December 2026", title(day(2026, 11, 20), 31.0))
     }
 
+    @Test fun aShortTitleAtNewYearLeavesTheFirstYearOut() {
+        val newYear = TimeSpan(day(2026, 12, 26), 14.0)
+        assertEquals("Dec 2026 – Jan 2027", SpanTitle.make(newYear, ix, Locale.US))
+        assertEquals("Dec – Jan 2027", SpanTitle.make(newYear, ix, Locale.US, short = true))
+        assertEquals("Nov – Dec 2026", SpanTitle.make(TimeSpan(day(2026, 11, 24), 14.0), ix, Locale.US, short = true))
+        assertEquals("January 2027", SpanTitle.make(TimeSpan(day(2027, 1, 1), 7.0), ix, Locale.US, short = true))
+    }
+
     @Test fun theOpenDayNamesAMonthSizedSpan() {
         val span = TimeSpan(day(2026, 12, 27), 31.0)
         assertEquals("January 2027", SpanTitle.make(span, ix, Locale.US))

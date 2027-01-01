@@ -64,7 +64,7 @@ class GridModel(
     override val visibleDays: IntRange get() = grid.weeks.first().first()..grid.weeks.last().last()
     override val from: Double get() = grid.monthDays.first.toDouble()
     override val until: Double get() = grid.monthDays.last + 1.0
-    override fun title(indexer: DayIndexer, locale: Locale): String = grid.title(locale)
+    override fun title(indexer: DayIndexer, locale: Locale, short: Boolean): String = grid.title(locale, short)
 
     // MARK: size and saved state
 

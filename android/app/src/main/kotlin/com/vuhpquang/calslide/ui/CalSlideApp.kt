@@ -263,6 +263,7 @@ private fun MainScreen(
     LaunchedEffect(granted, empty, covered, month) { if (granted && !empty && !covered) focus.requestFocus() }
     val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { WindowLayout.MEDIUM_FROM.dp.toPx() }
     val title by remember(model, locale, data.indexer) { derivedStateOf { model.title(data.indexer, locale) } }
+    val shortTitle by remember(model, locale, data.indexer) { derivedStateOf { model.title(data.indexer, locale, short = true) } }
     val year by remember(model, data.indexer) {
         derivedStateOf { data.indexer.date(model.openDay ?: floor((model.from + model.until) / 2).toInt()).year }
     }
@@ -280,8 +281,8 @@ private fun MainScreen(
                     TextButton({ model.goToday() }) { Text("Today") }
                     Action("Later", Icons.AutoMirrored.Outlined.KeyboardArrowRight) { model.page(1) }
                 }
-                if (month) MonthMenu(title, grid.grid.title(locale, short = true), grid.grid.month, Modifier.weight(1f)) { grid.go(it); grid.save() }
-                else TitleMenu(title, "Change zoom", ZoomPreset.entries, { it.label }, null, Modifier.weight(1f)) { timeline.zoomTo(it) }
+                if (month) MonthMenu(title, shortTitle, grid.grid.month, Modifier.weight(1f)) { grid.go(it); grid.save() }
+                else TitleMenu(title, "Change zoom", ZoomPreset.entries, { it.label }, null, Modifier.weight(1f), shortTitle) { timeline.zoomTo(it) }
                 if (layout == WindowLayout.Compact) Action("Today", Icons.Outlined.Today) { model.goToday() }
                 if (layout == WindowLayout.Compact) ViewMenu(view, app::show) else ViewSegments(view, names = layout == WindowLayout.Expanded, app::show)
                 if (layout == WindowLayout.Expanded) {

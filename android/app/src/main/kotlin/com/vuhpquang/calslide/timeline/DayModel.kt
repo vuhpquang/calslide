@@ -50,7 +50,8 @@ abstract class DayModel(
     /** The part of the year in view, for its overview: a fractional start and end while the days move. */
     abstract val from: Double
     abstract val until: Double
-    abstract fun title(indexer: DayIndexer, locale: Locale): String
+    /** What is in view, in words; [short] for a toolbar without room for all of it. */
+    abstract fun title(indexer: DayIndexer, locale: Locale, short: Boolean = false): String
 
     // MARK: going places
 
