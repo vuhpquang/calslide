@@ -54,7 +54,7 @@ if [[ "$VERSION" == "$CURRENT" ]] && git tag -l 'android-v*' | grep -q .; then
   die "$VERSION must be newer than $CURRENT"
 fi
 
-undo() { git checkout -q -- android/VERSION 2>/dev/null || true; }
+undo() { git -C "$REPO_ROOT" checkout -q -- android/VERSION 2>/dev/null || true; }
 trap undo EXIT
 
 step "Bumping VERSION to $VERSION"
